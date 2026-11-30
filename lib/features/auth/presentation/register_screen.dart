@@ -23,6 +23,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
+  String? _errorCode;
 
   /// True once signUp() succeeds but email confirmation is still pending.
   /// In this state the form is replaced with a "check your email" banner.
@@ -43,6 +44,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _errorCode = null;
     });
 
     try {
@@ -54,32 +56,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
       if (!mounted) return;
 
-      // With "Confirm email" enabled in Supabase:
-      //   response.user  != null  (user record created)
-      //   response.session == null (no active session yet)
-      //   currentUser     == null  (SDK only exposes confirmed users)
-      //
-      // We check the live session rather than the returned user to decide
-      // whether the user is immediately authenticated or is awaiting
-      // email confirmation.
       final session = Supabase.instance.client.auth.currentSession;
 
       if (session != null) {
         // Email confirmation disabled — user is immediately signed in.
         context.go('/apartment/setup');
       } else {
-        // Email confirmation required — stay on this page and show banner.
-        // Do NOT call context.go() here; any navigation would fail because
-        // currentUser is null and the router guard would redirect to /welcome.
-        setState(() => _emailConfirmationPending = true);
+        // Email OTP verification required — navigate to OTP verification screen.
+        context.go('/verify-otp', extra: _emailController.text.trim());
       }
+    } on AppAuthException catch (e) {
+      setState(() {
+        _errorMessage = e.message;
+        _errorCode = e.code;
+      });
     } on AppException catch (e) {
-      setState(() => _errorMessage = e.message);
+      setState(() {
+        _errorMessage = e.message;
+        _errorCode = null;
+      });
     } catch (e) {
-      setState(
-        () => _errorMessage =
-            'Unable to create your account. Please try again.',
-      );
+      setState(() {
+        _errorMessage =
+            'Unable to create your account. Please try again.';
+        _errorCode = null;
+      });
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -265,18 +266,47 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 border:
                     Border.all(color: AppColors.error.withValues(alpha: 0.3)),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.error_outline,
-                      color: AppColors.error, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _errorMessage!,
-                      style:
-                          AppTypography.small.copyWith(color: AppColors.error),
-                    ),
+                  Row(
+                    children: [
+                      const Icon(Icons.error_outline,
+                          color: AppColors.error, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style:
+                              AppTypography.small.copyWith(color: AppColors.error),
+                        ),
+                      ),
+                    ],
                   ),
+                  if (_errorCode == 'email_exists') ...[
+                    const SizedBox(height: 8),
+                    GestureDetector(
+                      onTap: () => context.go('/login'),
+                      child: Text(
+                        'Already have an account? Log in instead →',
+                        style: AppTypography.smallMedium.copyWith(
+                          color: AppColors.primaryCoral,
+                          fontWeight: FontWeight.bold,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.primaryCoral,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_errorCode == 'email_send_failed') ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Tip: Ensure Brevo SMTP is enabled and configured under Authentication → SMTP Settings in your Supabase Dashboard.',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.error.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -359,7 +389,7 @@ class _EmailConfirmationBanner extends StatelessWidget {
         const SizedBox(height: 12),
 
         Text(
-          'We sent a verification link to:',
+          'We sent a 6-digit verification code to:',
           style: AppTypography.small,
           textAlign: TextAlign.center,
         ),
@@ -390,8 +420,8 @@ class _EmailConfirmationBanner extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Please check your inbox and click the link to verify '
-                  'your email address before signing in.',
+                  'Please enter the 6-digit verification code sent to '
+                  'your email to activate your account.',
                   style: AppTypography.small,
                 ),
               ),
@@ -401,8 +431,14 @@ class _EmailConfirmationBanner extends StatelessWidget {
         const SizedBox(height: 32),
 
         ElliMateButton(
+          label: 'Enter Verification Code',
+          icon: Icons.check_circle_outline,
+          onPressed: () => context.go('/verify-otp', extra: email),
+        ),
+        const SizedBox(height: 12),
+
+        ElliMateOutlinedButton(
           label: 'Go to Log In',
-          icon: Icons.login_rounded,
           onPressed: () => context.go('/login'),
         ),
         const SizedBox(height: 16),

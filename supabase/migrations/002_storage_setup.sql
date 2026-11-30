@@ -10,9 +10,12 @@ VALUES (
   'profile-images',
   true,
   5242880, -- 5 MB limit
-  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+  ARRAY['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']
 )
-ON CONFLICT (id) DO UPDATE SET public = true;
+ON CONFLICT (id) DO UPDATE SET 
+  public = true,
+  file_size_limit = 5242880,
+  allowed_mime_types = ARRAY['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
 
 -- 2. Public Read Policy (Anyone can view avatars)
 DROP POLICY IF EXISTS "Profile images are publicly viewable" ON storage.objects;
@@ -27,7 +30,7 @@ CREATE POLICY "Users can upload own avatar"
   TO authenticated
   WITH CHECK (
     bucket_id = 'profile-images'
-    AND (storage.foldername(name))[1] = (SELECT auth.uid()::text)
+    AND (storage.foldername(name))[1] = auth.uid()::text
   );
 
 -- 4. Authenticated Update Policy (User can only update their own avatar)
@@ -37,11 +40,11 @@ CREATE POLICY "Users can update own avatar"
   TO authenticated
   USING (
     bucket_id = 'profile-images'
-    AND (storage.foldername(name))[1] = (SELECT auth.uid()::text)
+    AND (storage.foldername(name))[1] = auth.uid()::text
   )
   WITH CHECK (
     bucket_id = 'profile-images'
-    AND (storage.foldername(name))[1] = (SELECT auth.uid()::text)
+    AND (storage.foldername(name))[1] = auth.uid()::text
   );
 
 -- 5. Authenticated Delete Policy (User can only delete their own avatar)
@@ -51,5 +54,5 @@ CREATE POLICY "Users can delete own avatar"
   TO authenticated
   USING (
     bucket_id = 'profile-images'
-    AND (storage.foldername(name))[1] = (SELECT auth.uid()::text)
+    AND (storage.foldername(name))[1] = auth.uid()::text
   );

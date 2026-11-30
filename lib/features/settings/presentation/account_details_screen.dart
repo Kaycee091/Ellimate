@@ -7,6 +7,7 @@ import '../../../app/theme/app_typography.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/providers.dart';
 import '../../../features/auth/domain/auth_providers.dart';
+import '../../../shared/models/user_profile.dart';
 import '../../../shared/widgets/ellimate_avatar.dart';
 import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
@@ -80,19 +81,28 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
 
   Future<void> _pickImage() async {
     final user = ref.read(currentUserProvider);
-    if (user == null) return;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please log in to update your photo.')),
+      );
+      return;
+    }
 
-    final picker = ImagePicker();
-    final image = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 85,
-    );
-    if (image == null) return;
-
-    setState(() => _isUploadingImage = true);
     try {
+      final picker = ImagePicker();
+      final image = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
+      if (image == null) return;
+
+      setState(() {
+        _isUploadingImage = true;
+        _errorMessage = null;
+      });
+
       await ref.read(profileRepositoryProvider).uploadProfileImage(
             userId: user.id,
             image: image,
@@ -100,13 +110,32 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
       ref.invalidate(currentProfileProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profile photo updated!')),
+          const SnackBar(
+            content: Text('Profile photo updated successfully!'),
+            backgroundColor: AppColors.success,
+          ),
         );
       }
     } on AppException catch (e) {
       if (mounted) {
+        setState(() => _errorMessage = e.message);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Failed to upload photo: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to upload photo: $e'),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 5),
+          ),
         );
       }
     } finally {
@@ -154,6 +183,14 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<UserProfile?>>(currentProfileProvider, (previous, next) {
+      next.whenData((profile) {
+        if (profile != null && _nameController.text.isEmpty) {
+          _nameController.text = profile.name;
+        }
+      });
+    });
+
     final profileAsync = ref.watch(currentProfileProvider);
 
     return Scaffold(
@@ -175,41 +212,101 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Avatar
-                Stack(
-                  alignment: Alignment.bottomRight,
-                  children: [
-                    _isUploadingImage
-                        ? const SizedBox(
-                            width: 88,
-                            height: 88,
-                            child: CircularProgressIndicator(
-                                color: AppColors.primaryCoral),
-                          )
-                        : ElliMateAvatar(
-                            imageUrl: profile?.avatarUrl,
-                            name: profile?.name ?? '?',
-                            radius: 44,
-                          ),
-                    GestureDetector(
-                      onTap: _pickImage,
-                      child: Container(
-                        width: 30,
-                        height: 30,
-                        decoration: const BoxDecoration(
-                          color: AppColors.primaryCoral,
-                          shape: BoxShape.circle,
+                // Avatar (Entire avatar area and text are clickable)
+                GestureDetector(
+                  onTap: _isUploadingImage ? null : _pickImage,
+                  behavior: HitTestBehavior.opaque,
+                  child: MouseRegion(
+                    cursor: _isUploadingImage
+                        ? SystemMouseCursors.basic
+                        : SystemMouseCursors.click,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            _isUploadingImage
+                                ? Container(
+                                    width: 88,
+                                    height: 88,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: AppColors.primaryCoral
+                                          .withValues(alpha: 0.1),
+                                    ),
+                                    child: const Center(
+                                      child: SizedBox(
+                                        width: 32,
+                                        height: 32,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 3,
+                                          color: AppColors.primaryCoral,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : ElliMateAvatar(
+                                    imageUrl: profile?.avatarUrl,
+                                    name: profile?.name ?? '?',
+                                    radius: 44,
+                                  ),
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryCoral,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.creamBackground,
+                                  width: 2.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.15),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 16,
+                                color: AppColors.white,
+                              ),
+                            ),
+                          ],
                         ),
-                        child: const Icon(Icons.camera_alt_rounded,
-                            size: 16, color: AppColors.white),
-                      ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_isUploadingImage) ...[
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.primaryCoral,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Text(
+                              _isUploadingImage
+                                  ? 'Uploading photo...'
+                                  : 'Change photo',
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.primaryCoral,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Text('Change photo',
-                    style: AppTypography.small
-                        .copyWith(color: AppColors.primaryCoral)),
                 const SizedBox(height: 28),
 
                 ElliMateTextField(

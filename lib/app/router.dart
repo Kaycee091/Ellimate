@@ -9,6 +9,9 @@ import '../features/auth/presentation/welcome_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
 import '../features/auth/presentation/forgot_password_screen.dart';
+import '../features/auth/presentation/verify_otp_screen.dart';
+import '../features/auth/presentation/verify_recovery_otp_screen.dart';
+import '../features/auth/presentation/set_new_password_screen.dart';
 import '../features/apartment/presentation/apartment_setup_screen.dart';
 import '../features/apartment/presentation/create_apartment_screen.dart';
 import '../features/apartment/presentation/join_apartment_screen.dart';
@@ -79,12 +82,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       final currentUser = Supabase.instance.client.auth.currentUser;
       final isAuthenticated = currentUser != null;
 
+      // Special handling for recovery password reset:
+      // - If not authenticated, block access to set-new-password
+      // - If authenticated (recovery session active), allow user to stay on this screen
+      if (location == '/set-new-password') {
+        if (!isAuthenticated) {
+          return '/login';
+        }
+        return null;
+      }
+
       // Public routes that don't need auth
       final publicRoutes = [
         '/welcome',
         '/login',
         '/register',
         '/forgot-password',
+        '/verify-otp',
+        '/verify-recovery-otp',
         '/',
       ];
       final isPublicRoute = publicRoutes.contains(location);
@@ -131,6 +146,28 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/forgot-password',
         builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/verify-otp',
+        builder: (context, state) {
+          final email = state.extra as String? ??
+              state.uri.queryParameters['email'] ??
+              '';
+          return VerifyOtpScreen(email: email);
+        },
+      ),
+      GoRoute(
+        path: '/verify-recovery-otp',
+        builder: (context, state) {
+          final email = state.extra as String? ??
+              state.uri.queryParameters['email'] ??
+              '';
+          return VerifyRecoveryOtpScreen(email: email);
+        },
+      ),
+      GoRoute(
+        path: '/set-new-password',
+        builder: (context, state) => const SetNewPasswordScreen(),
       ),
 
       // Apartment setup

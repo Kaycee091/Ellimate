@@ -21,6 +21,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
+  String? _errorCode;
 
   @override
   void dispose() {
@@ -36,6 +37,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _errorCode = null;
     });
 
     try {
@@ -60,10 +62,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           context.go('/apartment/setup');
         }
       }
+    } on AppAuthException catch (e) {
+      setState(() {
+        _errorMessage = e.message;
+        _errorCode = e.code;
+      });
     } on AppException catch (e) {
-      setState(() => _errorMessage = e.message);
+      setState(() {
+        _errorMessage = e.message;
+        _errorCode = null;
+      });
     } catch (e) {
-      setState(() => _errorMessage = 'Unable to log in. Please try again.');
+      setState(() {
+        _errorMessage = 'Unable to log in. Please try again.';
+        _errorCode = null;
+      });
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -183,16 +196,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.error_outline, color: AppColors.error, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _errorMessage!,
-                                style: AppTypography.small.copyWith(color: AppColors.error),
-                              ),
+                            Row(
+                              children: [
+                                const Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _errorMessage!,
+                                    style: AppTypography.small.copyWith(color: AppColors.error),
+                                  ),
+                                ),
+                              ],
                             ),
+                            if (_errorCode == 'email_not_confirmed') ...[
+                              const SizedBox(height: 10),
+                              GestureDetector(
+                                onTap: () => context.go(
+                                  '/verify-otp',
+                                  extra: _emailController.text.trim(),
+                                ),
+                                child: Text(
+                                  'Enter 6-digit verification code →',
+                                  style: AppTypography.smallMedium.copyWith(
+                                    color: AppColors.primaryCoral,
+                                    fontWeight: FontWeight.bold,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: AppColors.primaryCoral,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

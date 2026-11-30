@@ -54,7 +54,38 @@ class ProfileRepository {
   }) async {
     try {
       final bytes = await image.readAsBytes();
-      final ext = image.name.split('.').last.toLowerCase();
+      if (bytes.isEmpty) {
+        throw const DatabaseException(
+          message: 'The selected image is empty. Please choose a different file.',
+        );
+      }
+
+      String ext = 'jpg';
+      String contentType = 'image/jpeg';
+
+      final nameParts = image.name.split('.');
+      final rawExt = nameParts.length > 1 ? nameParts.last.toLowerCase() : '';
+      switch (rawExt) {
+        case 'png':
+          ext = 'png';
+          contentType = 'image/png';
+          break;
+        case 'webp':
+          ext = 'webp';
+          contentType = 'image/webp';
+          break;
+        case 'gif':
+          ext = 'gif';
+          contentType = 'image/gif';
+          break;
+        case 'jpeg':
+        case 'jpg':
+        default:
+          ext = 'jpg';
+          contentType = 'image/jpeg';
+          break;
+      }
+
       final path = '$userId/avatar.$ext';
 
       await _supabase.storage
@@ -63,14 +94,17 @@ class ProfileRepository {
             path,
             bytes,
             fileOptions: FileOptions(
-              contentType: 'image/$ext',
+              contentType: contentType,
               upsert: true,
             ),
           );
 
-      final url = _supabase.storage
+      final baseUrl = _supabase.storage
           .from('profile-images')
           .getPublicUrl(path);
+
+      // Add a timestamp query parameter to bust browser and network image cache
+      final url = '$baseUrl?t=${DateTime.now().millisecondsSinceEpoch}';
 
       // Update profile with new avatar URL
       await _supabase
@@ -82,9 +116,25 @@ class ProfileRepository {
           .eq('id', userId);
 
       return url;
-    } catch (e) {
+    } on StorageException catch (e) {
+      final msg = e.message.toLowerCase();
+      if (e.statusCode == '404' ||
+          msg.contains('bucket not found') ||
+          msg.contains('nosuchbucket')) {
+        throw DatabaseException(
+          message:
+              "Storage bucket 'profile-images' does not exist in Supabase. Please run the 002_storage_setup.sql script in your Supabase SQL Editor.",
+          originalError: e,
+        );
+      }
       throw DatabaseException(
-        message: 'Unable to upload profile image. Please try again.',
+        message: 'Storage upload failed: ${e.message}',
+        originalError: e,
+      );
+    } catch (e) {
+      if (e is AppException) rethrow;
+      throw DatabaseException(
+        message: 'Unable to upload profile image: ${e.toString()}',
         originalError: e,
       );
     }

@@ -12,14 +12,14 @@ class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const ForgotPasswordScreen({super.key});
 
   @override
-  ConsumerState<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+  ConsumerState<ForgotPasswordScreen> createState() =>
+      _ForgotPasswordScreenState();
 }
 
 class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   bool _isLoading = false;
-  bool _emailSent = false;
   String? _errorMessage;
 
   @override
@@ -39,13 +39,18 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
     try {
       await ref.read(authRepositoryProvider).sendPasswordResetEmail(
-        _emailController.text,
-      );
-      if (mounted) setState(() => _emailSent = true);
+            _emailController.text,
+          );
+
+      if (!mounted) return;
+
+      // Navigate to the Recovery OTP screen, passing the entered email
+      context.go('/verify-recovery-otp', extra: _emailController.text.trim());
     } on AppException catch (e) {
       setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(() => _errorMessage = 'Unable to send reset email. Please try again.');
+      setState(() => _errorMessage =
+          'Unable to send recovery email. Please check your internet connection.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -59,107 +64,111 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         backgroundColor: AppColors.creamBackground,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/login');
+            }
+          },
         ),
         title: Text('Reset Password', style: AppTypography.sectionHeading),
       ),
       body: Padding(
         padding: const EdgeInsets.all(24),
-        child: _emailSent ? _buildSuccess() : _buildForm(),
-      ),
-    );
-  }
-
-  Widget _buildSuccess() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Container(
-          width: 80,
-          height: 80,
-          decoration: BoxDecoration(
-            color: AppColors.success.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Icon(Icons.mark_email_read_outlined,
-              color: AppColors.success, size: 40),
-        ),
-        const SizedBox(height: 24),
-        Text(
-          'Check your email',
-          style: AppTypography.screenHeading,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'We sent a password reset link to\n${_emailController.text.trim()}',
-          style: AppTypography.body.copyWith(color: AppColors.secondaryText),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 32),
-        ElliMateButton(
-          label: 'Back to Login',
-          onPressed: () => context.go('/login'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildForm() {
-    return Form(
-      key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Forgot your password?',
-            style: AppTypography.screenHeading,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Enter your email address and we\'ll send you a link to reset your password.',
-            style: AppTypography.body.copyWith(color: AppColors.secondaryText),
-          ),
-          const SizedBox(height: 32),
-
-          ElliMateTextField(
-            label: 'Email',
-            hint: 'example@email.com',
-            controller: _emailController,
-            keyboardType: TextInputType.emailAddress,
-            prefixIcon: Icons.email_outlined,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _sendReset(),
-            validator: (v) {
-              if (v == null || v.trim().isEmpty) return 'Email is required';
-              final emailRegex = RegExp(r'^[^@]+@[^@]+\.[^@]+$');
-              if (!emailRegex.hasMatch(v.trim())) return 'Enter a valid email address';
-              return null;
-            },
-          ),
-
-          if (_errorMessage != null) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Forgot your password?',
+                style: AppTypography.screenHeading,
               ),
-              child: Text(
-                _errorMessage!,
-                style: AppTypography.small.copyWith(color: AppColors.error),
+              const SizedBox(height: 8),
+              Text(
+                'Enter your email address and we\'ll send you a 6-digit verification code to reset your password.',
+                style: AppTypography.body.copyWith(
+                  color: AppColors.secondaryText,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 32),
 
-          const SizedBox(height: 28),
-          ElliMateButton(
-            label: 'Send Reset Link',
-            onPressed: _sendReset,
-            isLoading: _isLoading,
+              ElliMateTextField(
+                label: 'Email',
+                hint: 'example@email.com',
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                prefixIcon: Icons.email_outlined,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _sendReset(),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'Email is required';
+                  final emailRegex = RegExp(r'^[^@]+@[^@]+\.[^@]+$');
+                  if (!emailRegex.hasMatch(v.trim())) {
+                    return 'Enter a valid email address';
+                  }
+                  return null;
+                },
+              ),
+
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: AppTypography.small.copyWith(
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 28),
+              ElliMateButton(
+                label: 'Send Recovery Code',
+                onPressed: _sendReset,
+                isLoading: _isLoading,
+                icon: Icons.arrow_forward_rounded,
+              ),
+              const SizedBox(height: 20),
+
+              Center(
+                child: GestureDetector(
+                  onTap: () => context.go('/login'),
+                  child: Text(
+                    'Remember your password? Log in',
+                    style: AppTypography.smallMedium.copyWith(
+                      color: AppColors.primaryCoral,
+                      decoration: TextDecoration.underline,
+                      decorationColor: AppColors.primaryCoral,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
