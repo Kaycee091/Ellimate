@@ -12,6 +12,7 @@ class AppConstants {
   );
   static const String supabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
+    defaultValue: 'sb_publishable_aWX85k0EGe0AsbhkaqymIw_BjvhkHMA',
   );
 
   // Storage buckets
