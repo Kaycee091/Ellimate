@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/services/providers.dart';
+import '../../../core/services/pending_invite.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -50,6 +52,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       return;
     }
 
+    // An invitation link is waiting: show it (the user confirms there)
+    if (PendingInvite.code != null) {
+      context.go('/apartment/join');
+      return;
+    }
+
     // Check apartment membership
     try {
       final membership = await ref
@@ -60,10 +68,16 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
       if (membership != null) {
         context.go('/home');
+        // Open the screen of a notification that launched the app, if any.
+        Future.delayed(
+          const Duration(milliseconds: 400),
+          NotificationService.consumePendingRoute,
+        );
       } else {
         context.go('/apartment/setup');
       }
     } catch (_) {
+      // Offline / server error: Home shows a retry state.
       if (mounted) context.go('/home');
     }
   }

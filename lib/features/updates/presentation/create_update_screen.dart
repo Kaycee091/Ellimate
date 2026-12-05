@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/back_navigation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
@@ -9,6 +10,7 @@ import '../../../features/auth/domain/auth_providers.dart';
 import '../../../shared/models/apartment_update.dart';
 import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
+import '../../../shared/widgets/digital_time_picker.dart';
 import 'updates_screen.dart';
 
 class CreateUpdateScreen extends ConsumerStatefulWidget {
@@ -46,16 +48,18 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
     try {
       final user = ref.read(currentUserProvider);
       final apartment = await ref.read(currentApartmentProvider.future);
-      if (user == null || apartment == null) throw const AppAuthException(message: 'Not authenticated.');
+      if (user == null || apartment == null) {
+        throw const AppAuthException(message: 'Not authenticated.');
+      }
 
       await ref.read(updatesRepositoryProvider).createUpdate(
-        apartmentId: apartment.id,
-        userId: user.id,
-        title: _titleController.text,
-        description: _descriptionController.text,
-        category: _selectedCategory,
-        scheduledAt: _scheduledAt,
-      );
+            apartmentId: apartment.id,
+            userId: user.id,
+            title: _titleController.text,
+            description: _descriptionController.text,
+            category: _selectedCategory,
+            scheduledAt: _scheduledAt,
+          );
 
       ref.invalidate(updatesProvider);
       if (mounted) {
@@ -78,7 +82,8 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.close_rounded),
-          onPressed: () => context.pop(),
+          tooltip: 'Close',
+          onPressed: () => goBackOrHome(context),
         ),
         title: Text('New Update', style: AppTypography.sectionHeading),
       ),
@@ -100,7 +105,6 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
                 },
               ),
               const SizedBox(height: 16),
-
               ElliMateTextField(
                 label: 'Description',
                 hint: 'Describe the update...',
@@ -109,12 +113,13 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.newline,
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Description is required';
+                  if (v == null || v.trim().isEmpty) {
+                    return 'Description is required';
+                  }
                   return null;
                 },
               ),
               const SizedBox(height: 16),
-
               Text('Category', style: AppTypography.labelText),
               const SizedBox(height: 8),
               Wrap(
@@ -125,46 +130,51 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
                   return GestureDetector(
                     onTap: () => setState(() => _selectedCategory = cat),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: isSelected ? AppColors.primaryCoral : AppColors.white,
+                        color: isSelected
+                            ? AppColors.primaryCoral
+                            : AppColors.white,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: isSelected ? AppColors.primaryCoral : AppColors.border,
+                          color: isSelected
+                              ? AppColors.primaryCoral
+                              : AppColors.border,
                         ),
                       ),
                       child: Text(
                         '${cat.icon} ${cat.displayName}',
                         style: AppTypography.small.copyWith(
-                          color: isSelected ? AppColors.white : AppColors.primaryNavy,
-                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                          color: isSelected
+                              ? AppColors.white
+                              : AppColors.primaryNavy,
+                          fontWeight:
+                              isSelected ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
                     ),
                   );
                 }).toList(),
               ),
-
               const SizedBox(height: 16),
-              Text('Scheduled date (optional)', style: AppTypography.labelText),
+              Text('Date and time (optional)', style: AppTypography.labelText),
+              const SizedBox(height: 4),
+              Text(
+                'For a maintenance visit, a visitor, an event or a planned '
+                'water or power cut.',
+                style: AppTypography.caption,
+              ),
               const SizedBox(height: 8),
               GestureDetector(
                 onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: DateTime.now(),
-                    firstDate: DateTime.now(),
+                  final picked = await pickDateTime(
+                    context,
+                    initial: _scheduledAt,
                     lastDate: DateTime.now().add(const Duration(days: 365)),
-                    builder: (context, child) {
-                      return Theme(
-                        data: Theme.of(context).copyWith(
-                          colorScheme: const ColorScheme.light(
-                            primary: AppColors.primaryCoral,
-                          ),
-                        ),
-                        child: child!,
-                      );
-                    },
+                    dateHelpText: 'Select the date',
+                    timeHelpText: 'Enter the time',
+                    mustBeFuture: true,
                   );
                   if (picked != null) setState(() => _scheduledAt = picked);
                 },
@@ -182,8 +192,8 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
                       const SizedBox(width: 10),
                       Text(
                         _scheduledAt != null
-                            ? '${_scheduledAt!.day}/${_scheduledAt!.month}/${_scheduledAt!.year}'
-                            : 'Select a date',
+                            ? formatDateTime12(_scheduledAt!)
+                            : 'Select a date and time',
                         style: AppTypography.body.copyWith(
                           color: _scheduledAt != null
                               ? AppColors.primaryNavy
@@ -201,7 +211,6 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
                   ),
                 ),
               ),
-
               if (_errorMessage != null) ...[
                 const SizedBox(height: 16),
                 Container(
@@ -216,7 +225,6 @@ class _CreateUpdateScreenState extends ConsumerState<CreateUpdateScreen> {
                   ),
                 ),
               ],
-
               const SizedBox(height: 32),
               ElliMateButton(
                 label: 'Publish Update',

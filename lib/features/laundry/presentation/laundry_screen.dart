@@ -2,20 +2,42 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/services/providers.dart';
 import '../../../features/auth/domain/auth_providers.dart';
 import '../../../shared/models/laundry_booking.dart';
 import '../../../shared/widgets/ellimate_avatar.dart';
 import '../../../shared/widgets/ellimate_states.dart';
 
-final laundryBookingsProvider = FutureProvider<List<LaundryBooking>>((ref) async {
+final laundryBookingsProvider =
+    FutureProvider<List<LaundryBooking>>((ref) async {
   final apartment = await ref.watch(currentApartmentProvider.future);
   if (apartment == null) return [];
+
+  // Reload whenever a roommate books or cancels a slot.
+  final client = ref.read(supabaseClientProvider);
+  final channel = client
+      .channel('laundry:${apartment.id}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'laundry_bookings',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'apartment_id',
+          value: apartment.id,
+        ),
+        callback: (_) => ref.invalidateSelf(),
+      )
+      .subscribe();
+  ref.onDispose(() => client.removeChannel(channel));
+
   return ref.read(laundryRepositoryProvider).fetchBookings(
-    apartmentId: apartment.id,
-  );
+        apartmentId: apartment.id,
+      );
 });
 
 class LaundryScreen extends ConsumerWidget {
@@ -46,12 +68,12 @@ class LaundryScreen extends ConsumerWidget {
                   ),
                   IconButton(
                     onPressed: () => ref.invalidate(laundryBookingsProvider),
-                    icon: const Icon(Icons.refresh_rounded, color: AppColors.secondaryText),
+                    icon: const Icon(Icons.refresh_rounded,
+                        color: AppColors.secondaryText),
                   ),
                 ],
               ),
             ),
-
             Expanded(
               child: bookingsAsync.when(
                 loading: () => const ElliMateLoading(),
@@ -61,7 +83,8 @@ class LaundryScreen extends ConsumerWidget {
                 ),
                 data: (bookings) => RefreshIndicator(
                   color: AppColors.primaryCoral,
-                  onRefresh: () async => ref.invalidate(laundryBookingsProvider),
+                  onRefresh: () async =>
+                      ref.invalidate(laundryBookingsProvider),
                   child: bookings.isEmpty
                       ? ElliMateEmptyState(
                           icon: Icons.local_laundry_service_rounded,
@@ -87,18 +110,72 @@ class LaundryScreen extends ConsumerWidget {
         backgroundColor: AppColors.primaryCoral,
         foregroundColor: AppColors.white,
         icon: const Icon(Icons.add_rounded),
-        label: Text('Book laundry', style: AppTypography.bodySemiBold.copyWith(color: AppColors.white)),
+        label: Text('Book laundry',
+            style: AppTypography.bodySemiBold.copyWith(color: AppColors.white)),
       ),
     );
   }
 }
 
-class _LaundryBookingCard extends StatelessWidget {
+class _LaundryBookingCard extends ConsumerStatefulWidget {
   const _LaundryBookingCard({required this.booking});
   final LaundryBooking booking;
 
+  @override
+  ConsumerState<_LaundryBookingCard> createState() =>
+      _LaundryBookingCardState();
+}
+
+class _LaundryBookingCardState extends ConsumerState<_LaundryBookingCard> {
+  bool _cancelling = false;
+
+  LaundryBooking get booking => widget.booking;
+  BookingStatus get _status => booking.effectiveStatus();
+
+  Future<void> _confirmCancel() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel booking?'),
+        content: Text(
+          'Free up your slot on ${DateFormat('EEE d MMM').format(booking.bookingDate)} at ${booking.startTime.substring(0, 5)} so a roommate can use it?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel booking',
+                style: TextStyle(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _cancelling = true);
+    try {
+      await ref.read(laundryRepositoryProvider).cancelBooking(booking.id);
+      ref.invalidate(laundryBookingsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Booking cancelled.')),
+        );
+      }
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+  }
+
   Color get _statusColor {
-    switch (booking.status) {
+    switch (_status) {
       case BookingStatus.current:
         return AppColors.success;
       case BookingStatus.upcoming:
@@ -111,7 +188,7 @@ class _LaundryBookingCard extends StatelessWidget {
   }
 
   String get _statusLabel {
-    switch (booking.status) {
+    switch (_status) {
       case BookingStatus.current:
         return 'CURRENT';
       case BookingStatus.upcoming:
@@ -125,6 +202,10 @@ class _LaundryBookingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isMine = ref.watch(currentUserIdProvider) == booking.userId;
+    final canCancel = isMine &&
+        (_status == BookingStatus.upcoming || _status == BookingStatus.current);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -132,7 +213,7 @@ class _LaundryBookingCard extends StatelessWidget {
         color: AppColors.cardSurface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: booking.status == BookingStatus.current
+          color: _status == BookingStatus.current
               ? AppColors.success.withValues(alpha: 0.4)
               : AppColors.lightBorder,
         ),
@@ -144,6 +225,7 @@ class _LaundryBookingCard extends StatelessWidget {
             imageUrl: booking.userAvatarUrl,
             name: booking.userName ?? '?',
             radius: 22,
+            userId: booking.userId,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -151,7 +233,7 @@ class _LaundryBookingCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  booking.userName ?? 'Unknown',
+                  isMine ? 'You' : (booking.userName ?? 'Unknown'),
                   style: AppTypography.bodySemiBold,
                 ),
                 Text(
@@ -175,6 +257,24 @@ class _LaundryBookingCard extends StatelessWidget {
               ),
             ),
           ),
+          if (canCancel) ...[
+            const SizedBox(width: 4),
+            _cancelling
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : IconButton(
+                    tooltip: 'Cancel booking',
+                    onPressed: _confirmCancel,
+                    icon:
+                        const Icon(Icons.close_rounded, color: AppColors.error),
+                  ),
+          ],
         ],
       ),
     );

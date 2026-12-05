@@ -127,7 +127,8 @@ void main() {
       );
     }
 
-    testWidgets('ForgotPasswordScreen renders and validates email format', (tester) async {
+    testWidgets('ForgotPasswordScreen renders and validates email format',
+        (tester) async {
       await tester.pumpWidget(wrap(const ForgotPasswordScreen()));
 
       expect(find.text('Forgot your password?'), findsOneWidget);
@@ -153,8 +154,10 @@ void main() {
       expect(fakeAuth.lastResetEmail, equals('resident@ellimate.app'));
     });
 
-    testWidgets('VerifyRecoveryOtpScreen displays email and accepts 6 digits', (tester) async {
-      await tester.pumpWidget(wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
+    testWidgets('VerifyRecoveryOtpScreen displays email and accepts 6 digits',
+        (tester) async {
+      await tester.pumpWidget(
+          wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
 
       expect(find.text('Enter recovery\ncode'), findsOneWidget);
       expect(find.text('resident@ellimate.app'), findsOneWidget);
@@ -169,36 +172,49 @@ void main() {
       expect(fakeAuth.lastVerifiedToken, equals('654321'));
     });
 
-    testWidgets('VerifyRecoveryOtpScreen rejects incorrect OTP code', (tester) async {
+    testWidgets('VerifyRecoveryOtpScreen rejects incorrect OTP code',
+        (tester) async {
       fakeAuth.shouldFailVerify = true;
-      fakeAuth.failureMessage = 'Invalid recovery code. Please check your code and try again.';
+      fakeAuth.failureMessage =
+          'Invalid recovery code. Please check your code and try again.';
       fakeAuth.failureCode = 'invalid_otp';
 
-      await tester.pumpWidget(wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
+      await tester.pumpWidget(
+          wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
 
       final input = find.byType(TextField);
       await tester.enterText(input, '000000');
       await tester.pumpAndSettle();
 
-      expect(find.text('Invalid recovery code. Please check your code and try again.'), findsOneWidget);
+      expect(
+          find.text(
+              'Invalid recovery code. Please check your code and try again.'),
+          findsOneWidget);
     });
 
-    testWidgets('VerifyRecoveryOtpScreen rejects expired OTP code', (tester) async {
+    testWidgets('VerifyRecoveryOtpScreen rejects expired OTP code',
+        (tester) async {
       fakeAuth.shouldFailVerify = true;
-      fakeAuth.failureMessage = 'Recovery code has expired. Please request a new code.';
+      fakeAuth.failureMessage =
+          'Recovery code has expired. Please request a new code.';
       fakeAuth.failureCode = 'otp_expired';
 
-      await tester.pumpWidget(wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
+      await tester.pumpWidget(
+          wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
 
       final input = find.byType(TextField);
       await tester.enterText(input, '111111');
       await tester.pumpAndSettle();
 
-      expect(find.text('Recovery code has expired. Please request a new code.'), findsOneWidget);
+      expect(find.text('Recovery code has expired. Please request a new code.'),
+          findsOneWidget);
     });
 
-    testWidgets('VerifyRecoveryOtpScreen resend cooldown timer and resend trigger', (tester) async {
-      await tester.pumpWidget(wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
+    testWidgets(
+        'VerifyRecoveryOtpScreen resend cooldown timer and resend trigger',
+        (tester) async {
+      await tester.pumpWidget(
+          wrap(const VerifyRecoveryOtpScreen(email: 'resident@ellimate.app')));
 
       // Fast forward 61 seconds
       await tester.pump(const Duration(seconds: 61));
@@ -208,10 +224,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fakeAuth.lastResentEmail, equals('resident@ellimate.app'));
-      expect(find.text('A new 6-digit recovery code has been sent.'), findsOneWidget);
+      expect(find.text('A new 6-digit recovery code has been sent.'),
+          findsOneWidget);
     });
 
-    testWidgets('SetNewPasswordScreen validates password length and matching passwords', (tester) async {
+    testWidgets(
+        'SetNewPasswordScreen validates password length and matching passwords',
+        (tester) async {
       fakeAuth.isUserAuthenticated = true;
       await tester.pumpWidget(wrap(const SetNewPasswordScreen()));
 
@@ -226,7 +245,8 @@ void main() {
       await tester.enterText(fields.at(1), 'short');
       await tester.tap(find.text('Save New Password'));
       await tester.pumpAndSettle();
-      expect(find.text('Password must be at least 8 characters'), findsOneWidget);
+      expect(
+          find.text('Password must be at least 8 characters'), findsOneWidget);
 
       // Test mismatched passwords
       await tester.enterText(fields.at(0), 'Password123!');

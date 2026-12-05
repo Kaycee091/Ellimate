@@ -71,7 +71,8 @@ void main() {
       return ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(fakeAuthRepository),
-          apartmentRepositoryProvider.overrideWithValue(fakeApartmentRepository),
+          apartmentRepositoryProvider
+              .overrideWithValue(fakeApartmentRepository),
         ],
         child: MaterialApp(
           home: VerifyOtpScreen(email: email),
@@ -79,7 +80,8 @@ void main() {
       );
     }
 
-    testWidgets('Renders VerifyOtpScreen with email and 6-digit cells', (tester) async {
+    testWidgets('Renders VerifyOtpScreen with email and 6-digit cells',
+        (tester) async {
       await tester.pumpWidget(createTestWidget(email: 'resident@ellimate.app'));
 
       expect(find.text('Verify your\nemail'), findsOneWidget);
@@ -88,20 +90,25 @@ void main() {
       expect(find.byType(TextField), findsOneWidget);
     });
 
-    testWidgets('Entering 6 digits updates display and enables verification', (tester) async {
+    testWidgets('Entering 6 digits updates display and enables verification',
+        (tester) async {
       await tester.pumpWidget(createTestWidget(email: 'resident@ellimate.app'));
 
       final textField = find.byType(TextField);
       await tester.enterText(textField, '123456');
       await tester.pumpAndSettle();
 
-      expect(fakeAuthRepository.lastVerifiedEmail, equals('resident@ellimate.app'));
+      expect(fakeAuthRepository.lastVerifiedEmail,
+          equals('resident@ellimate.app'));
       expect(fakeAuthRepository.lastVerifiedToken, equals('123456'));
     });
 
-    testWidgets('Displays error message when verification fails with invalid code', (tester) async {
+    testWidgets(
+        'Displays error message when verification fails with invalid code',
+        (tester) async {
       fakeAuthRepository.shouldFailVerify = true;
-      fakeAuthRepository.failureMessage = 'Invalid verification code. Please check your code and try again.';
+      fakeAuthRepository.failureMessage =
+          'Invalid verification code. Please check your code and try again.';
 
       await tester.pumpWidget(createTestWidget(email: 'resident@ellimate.app'));
 
@@ -109,12 +116,18 @@ void main() {
       await tester.enterText(textField, '999999');
       await tester.pumpAndSettle();
 
-      expect(find.text('Invalid verification code. Please check your code and try again.'), findsOneWidget);
+      expect(
+          find.text(
+              'Invalid verification code. Please check your code and try again.'),
+          findsOneWidget);
     });
 
-    testWidgets('Displays error message when verification fails with expired code', (tester) async {
+    testWidgets(
+        'Displays error message when verification fails with expired code',
+        (tester) async {
       fakeAuthRepository.shouldFailVerify = true;
-      fakeAuthRepository.failureMessage = 'Verification code has expired. Please request a new code.';
+      fakeAuthRepository.failureMessage =
+          'Verification code has expired. Please request a new code.';
       fakeAuthRepository.failureCode = 'otp_expired';
 
       await tester.pumpWidget(createTestWidget(email: 'resident@ellimate.app'));
@@ -123,10 +136,14 @@ void main() {
       await tester.enterText(textField, '000000');
       await tester.pumpAndSettle();
 
-      expect(find.text('Verification code has expired. Please request a new code.'), findsOneWidget);
+      expect(
+          find.text(
+              'Verification code has expired. Please request a new code.'),
+          findsOneWidget);
     });
 
-    testWidgets('Resend button invokes resendEmailOtp when cooldown expires', (tester) async {
+    testWidgets('Resend button invokes resendEmailOtp when cooldown expires',
+        (tester) async {
       await tester.pumpWidget(createTestWidget(email: 'resident@ellimate.app'));
 
       // Fast forward past the 60s cooldown
@@ -136,9 +153,10 @@ void main() {
       await tester.tap(find.text('Resend Code'));
       await tester.pumpAndSettle();
 
-      expect(fakeAuthRepository.lastResentEmail, equals('resident@ellimate.app'));
-      expect(find.text('A new 6-digit verification code has been sent.'), findsOneWidget);
+      expect(
+          fakeAuthRepository.lastResentEmail, equals('resident@ellimate.app'));
+      expect(find.text('A new 6-digit verification code has been sent.'),
+          findsOneWidget);
     });
   });
 }
-

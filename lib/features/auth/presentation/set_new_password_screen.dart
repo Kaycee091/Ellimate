@@ -296,4 +296,3 @@ class _SetNewPasswordScreenState extends ConsumerState<SetNewPasswordScreen> {
     );
   }
 }
-

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Join an apartment on Ellimate</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #FFF9EF; color: #10243E;
+         margin: 0; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+  main { max-width: 420px; padding: 32px 24px; text-align: center; }
+  .code { font-size: 28px; letter-spacing: 6px; font-weight: 700; margin: 16px 0; }
+  a.btn { display: inline-block; background: #E86F4D; color: #fff; padding: 12px 22px;
+          border-radius: 12px; text-decoration: none; font-weight: 600; }
+  p { color: #5F6470; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>You're invited to Ellimate</h1>
+  <p>Your invitation code:</p>
+  <div class="code" id="code">—</div>
+  <p><a class="btn" id="open" href="#">Open in the app</a></p>
+  <p>If the app does not open, install Ellimate, sign in, tap <b>Join apartment</b> and enter the code above.
+     You will see the apartment and confirm before joining.</p>
+</main>
+<script>
+  // The code is only read from this page's address; nothing is sent anywhere.
+  var code = (new URLSearchParams(location.search).get('code') || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12);
+  document.getElementById('code').textContent = code || '—';
+  document.getElementById('open').href = 'ellimate://join?code=' + encodeURIComponent(code);
+</script>
+</body>
+</html>

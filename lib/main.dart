@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'core/constants/app_constants.dart';
+import 'core/services/notification_service.dart';
+import 'core/services/pending_invite.dart';
+import 'core/services/permission_onboarding.dart';
 import 'app/app.dart';
-
-final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-    FlutterLocalNotificationsPlugin();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,39 +18,24 @@ Future<void> main() async {
     publishableKey: AppConstants.supabaseAnonKey,
   );
 
-  // Initialize Firebase (non-critical — won't crash app if it fails)
+  // Initialize Firebase (optional — only works when google-services.json /
+  // GoogleService-Info.plist is present; the app runs fine without it and
+  // still shows in-app + on-device notifications while it is open).
   try {
     await Firebase.initializeApp();
+    if (Firebase.apps.isNotEmpty) {
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    }
   } catch (e) {
-    debugPrint('[ElliMate] Firebase init failed: $e');
+    debugPrint('[ElliMate] Firebase not configured, push disabled: $e');
   }
 
-  // Initialize local notifications
-  try {
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const initSettings = InitializationSettings(android: androidInit);
-    await flutterLocalNotificationsPlugin.initialize(
-      initSettings,
-      onDidReceiveNotificationResponse: (details) {
-        // Navigate based on notification payload
-        debugPrint('[ElliMate] Notification tapped: ${details.payload}');
-      },
-    );
+  // An invitation link opened before signing in
+  await PendingInvite.load();
+  await PermissionOnboarding.load();
 
-    // Create notification channels
-    const androidNotifChannel = AndroidNotificationChannel(
-      AppConstants.chatNotificationChannelId,
-      'Chat Notifications',
-      description: 'Notifications for new chat messages',
-      importance: Importance.high,
-    );
-    await flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(androidNotifChannel);
-  } catch (e) {
-    debugPrint('[ElliMate] Local notifications init failed: $e');
-  }
+  // Local notifications (channels, tap handling)
+  await NotificationService.initialize();
 
   runApp(
     const ProviderScope(

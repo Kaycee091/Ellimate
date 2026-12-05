@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ellimate.ellimate",
+      "sha256_cert_fingerprints": [
+        "44:B6:F3:40:E6:D3:FC:0A:50:B9:3C:E9:BA:F2:04:1A:ED:B4:79:D4:57:86:F3:6D:67:0C:FE:3E:4E:41:5D:FA"
+      ]
+    }
+  }
+]

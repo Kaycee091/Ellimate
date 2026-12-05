@@ -84,7 +84,8 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
   Future<void> _verifyOtp() async {
     final otp = _otpController.text.trim();
     if (otp.length != 6) {
-      setState(() => _errorMessage = 'Please enter the 6-digit verification code.');
+      setState(
+          () => _errorMessage = 'Please enter the 6-digit verification code.');
       return;
     }
     if (_isLoading) return;
@@ -106,16 +107,18 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
       // Check apartment membership to navigate to the correct destination
       final user = ref.read(authRepositoryProvider).currentUser;
       if (user != null) {
-        final membership = await ref
-            .read(apartmentRepositoryProvider)
-            .fetchCurrentMembership(user.id);
+        String destination = '/apartment/setup';
+        try {
+          final membership = await ref
+              .read(apartmentRepositoryProvider)
+              .fetchCurrentMembership(user.id);
+          if (membership != null) destination = '/home';
+        } catch (_) {
+          // New accounts have no apartment yet; setup is the right default.
+        }
 
         if (!mounted) return;
-        if (membership != null) {
-          context.go('/home');
-        } else {
-          context.go('/apartment/setup');
-        }
+        context.go(destination);
       } else {
         // Fallback to login if session was not established
         context.go('/login');
@@ -123,7 +126,8 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     } on AppException catch (e) {
       setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(() => _errorMessage = 'Unable to verify code. Please check your internet connection.');
+      setState(() => _errorMessage =
+          'Unable to verify code. Please check your internet connection.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -154,7 +158,8 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
     } on AppException catch (e) {
       setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(() => _errorMessage = 'Unable to resend code. Please try again.');
+      setState(
+          () => _errorMessage = 'Unable to resend code. Please try again.');
     } finally {
       if (mounted) setState(() => _isResending = false);
     }
@@ -294,7 +299,8 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
                           children: List.generate(6, (index) {
                             final text = _otpController.text;
                             final isFilled = index < text.length;
-                            final isCurrent = index == text.length && _focusNode.hasFocus;
+                            final isCurrent =
+                                index == text.length && _focusNode.hasFocus;
                             final char = isFilled ? text[index] : '';
 
                             return Container(
@@ -315,7 +321,8 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
                                 boxShadow: isCurrent
                                     ? [
                                         BoxStyles.glow(
-                                          AppColors.primaryCoral.withValues(alpha: 0.25),
+                                          AppColors.primaryCoral
+                                              .withValues(alpha: 0.25),
                                         ),
                                       ]
                                     : null,
@@ -425,7 +432,8 @@ class _VerifyOtpScreenState extends ConsumerState<VerifyOtpScreen> {
                   ElliMateButton(
                     label: 'Verify Code',
                     icon: Icons.check_circle_rounded,
-                    onPressed: _otpController.text.length == 6 ? _verifyOtp : null,
+                    onPressed:
+                        _otpController.text.length == 6 ? _verifyOtp : null,
                     isLoading: _isLoading,
                   ),
 
@@ -532,4 +540,3 @@ class BoxStyles {
     );
   }
 }
-

@@ -28,7 +28,8 @@ class ApartmentSetupScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(24),
                 ),
                 child: const Center(
-                  child: Icon(Icons.apartment_rounded, size: 80, color: AppColors.white),
+                  child: Icon(Icons.apartment_rounded,
+                      size: 80, color: AppColors.white),
                 ),
               ),
 
@@ -41,7 +42,8 @@ class ApartmentSetupScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 'Set up your apartment to get started with ElliMate.',
-                style: AppTypography.body.copyWith(color: AppColors.secondaryText),
+                style:
+                    AppTypography.body.copyWith(color: AppColors.secondaryText),
                 textAlign: TextAlign.center,
               ),
 

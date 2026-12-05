@@ -90,7 +90,8 @@ class ElliMateErrorState extends StatelessWidget {
                 color: AppColors.error.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(Icons.error_outline, color: AppColors.error, size: 32),
+              child: const Icon(Icons.error_outline,
+                  color: AppColors.error, size: 32),
             ),
             const SizedBox(height: 16),
             Text(

@@ -4,23 +4,46 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/services/pending_invite.dart';
 import '../../../core/services/providers.dart';
 import '../../../features/auth/domain/auth_providers.dart';
+import '../../../shared/models/apartment.dart';
 import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
+import '../data/apartment_repository.dart';
 
+/// Join an apartment with an invitation code (typed, pasted, or from an
+/// invitation link). The apartment is shown first and the user must
+/// confirm: nobody is ever added automatically.
 class JoinApartmentScreen extends ConsumerStatefulWidget {
-  const JoinApartmentScreen({super.key});
+  const JoinApartmentScreen({super.key, this.initialCode});
+
+  final String? initialCode;
 
   @override
-  ConsumerState<JoinApartmentScreen> createState() => _JoinApartmentScreenState();
+  ConsumerState<JoinApartmentScreen> createState() =>
+      _JoinApartmentScreenState();
 }
 
 class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
   final _formKey = GlobalKey<FormState>();
   final _codeController = TextEditingController();
   bool _isLoading = false;
+  bool _fromLink = false;
   String? _errorMessage;
+  InvitePreview? _preview;
+  String? _previewCode;
+
+  @override
+  void initState() {
+    super.initState();
+    final code = widget.initialCode ?? PendingInvite.code;
+    if (code != null && code.isNotEmpty) {
+      _codeController.text = PendingInvite.normalize(code);
+      _fromLink = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkCode());
+    }
+  }
 
   @override
   void dispose() {
@@ -28,10 +51,38 @@ class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
     super.dispose();
   }
 
-  Future<void> _joinApartment() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_isLoading) return;
+  String get _code => PendingInvite.normalize(_codeController.text);
 
+  Future<void> _checkCode() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_isLoading) return;
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _preview = null;
+    });
+    try {
+      final preview =
+          await ref.read(apartmentRepositoryProvider).previewInvite(_code);
+      setState(() {
+        _preview = preview;
+        _previewCode = _code;
+      });
+    } on InvitePreviewUnavailable {
+      // Database without migration 009: no preview, confirm by name-less step
+      setState(() => _previewCode = _code);
+    } on AppException catch (e) {
+      setState(() => _errorMessage = e.message);
+      if (_fromLink) await PendingInvite.clear();
+    } catch (_) {
+      setState(() => _errorMessage = 'Unable to check this invitation.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _confirmJoin() async {
+    if (_isLoading || _previewCode == null) return;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -39,35 +90,42 @@ class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
 
     try {
       final user = ref.read(currentUserProvider);
-      if (user == null) throw const AppAuthException(message: 'Not authenticated.');
-
+      if (user == null) {
+        throw const AppAuthException(message: 'Not authenticated.');
+      }
       await ref.read(apartmentRepositoryProvider).joinApartment(
-        inviteCode: _codeController.text,
-        userId: user.id,
-      );
-
+            inviteCode: _previewCode!,
+            userId: user.id,
+          );
+      await PendingInvite.clear();
+      invalidateApartmentData(ref.invalidate);
       if (mounted) context.go('/home');
-    } on NotFoundException catch (e) {
-      setState(() => _errorMessage = e.message);
-    } on ConflictException catch (e) {
-      setState(() => _errorMessage = e.message);
     } on AppException catch (e) {
       setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(() => _errorMessage = 'Unable to join apartment. Please try again.');
+      setState(
+          () => _errorMessage = 'Unable to join apartment. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
+  Future<void> _notNow() async {
+    await PendingInvite.clear();
+    if (!mounted) return;
+    final inApartment = ref.read(currentMembershipProvider).valueOrNull != null;
+    context.go(inApartment ? '/home' : '/apartment/setup');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final preview = _preview;
     return Scaffold(
       backgroundColor: AppColors.creamBackground,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.go('/apartment/setup'),
+          onPressed: _notNow,
         ),
         title: Text('Join Apartment', style: AppTypography.sectionHeading),
       ),
@@ -78,100 +136,178 @@ class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Hero
               Container(
                 width: double.infinity,
-                height: 160,
+                height: 150,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [AppColors.blue.withValues(alpha: 0.9), AppColors.purple.withValues(alpha: 0.9)],
+                    colors: [
+                      AppColors.blue.withValues(alpha: 0.9),
+                      AppColors.purple.withValues(alpha: 0.9)
+                    ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Column(
+                child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.people_alt_rounded, size: 52, color: AppColors.white),
-                    SizedBox(height: 8),
+                    const Icon(Icons.people_alt_rounded,
+                        size: 48, color: AppColors.white),
+                    const SizedBox(height: 8),
                     Text(
-                      'Join an existing apartment',
-                      style: TextStyle(
+                      _fromLink
+                          ? 'You were invited to an apartment'
+                          : 'Join an existing apartment',
+                      style: const TextStyle(
                         color: AppColors.white,
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Enter your invite code.',
-                      style: TextStyle(
-                        color: Color(0xCCFFFFFF),
-                        fontSize: 13,
-                      ),
-                    ),
                   ],
                 ),
               ),
-
-              const SizedBox(height: 28),
-
+              const SizedBox(height: 24),
               Text(
-                'Enter the invite code you received from your roommate or apartment admin.',
-                style: AppTypography.body.copyWith(color: AppColors.secondaryText),
+                'Enter or paste the invitation code (or the whole invitation '
+                'message) you received from a roommate.',
+                style:
+                    AppTypography.body.copyWith(color: AppColors.secondaryText),
               ),
-
               const SizedBox(height: 20),
-
               ElliMateTextField(
-                label: 'Invite code',
-                hint: 'e.g. A4B72K',
+                label: 'Invitation code',
+                hint: 'e.g. K7QW2M9P',
                 controller: _codeController,
                 textCapitalization: TextCapitalization.characters,
                 prefixIcon: Icons.vpn_key_rounded,
                 textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _joinApartment(),
+                onChanged: (_) {
+                  if (_preview != null || _previewCode != null) {
+                    setState(() {
+                      _preview = null;
+                      _previewCode = null;
+                    });
+                  }
+                },
+                onSubmitted: (_) => _checkCode(),
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Invite code is required';
-                  if (v.trim().length < 4) return 'Enter a valid invite code';
+                  final code = PendingInvite.normalize(v ?? '');
+                  if (code.isEmpty) return 'Invitation code is required';
+                  if (code.length < 4) return 'Enter a valid invitation code';
                   return null;
                 },
               ),
-
               if (_errorMessage != null) ...[
                 const SizedBox(height: 16),
+                _ErrorBox(message: _errorMessage!),
+              ],
+              const SizedBox(height: 24),
+              if (_previewCode == null)
+                ElliMateButton(
+                  label: 'Check invitation',
+                  onPressed: _checkCode,
+                  isLoading: _isLoading,
+                )
+              else ...[
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                    color: AppColors.cardSurface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.lightBorder),
+                    boxShadow: AppColors.cardShadow,
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.error_outline, color: AppColors.error, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: AppTypography.small.copyWith(color: AppColors.error),
+                      Text('Apartment', style: AppTypography.caption),
+                      const SizedBox(height: 2),
+                      Text(preview?.apartmentName ?? 'Invitation found',
+                          style: AppTypography.sectionHeading),
+                      if (preview != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '${preview.memberCount} ${preview.memberCount == 1 ? 'member' : 'members'}',
+                          style: AppTypography.small,
                         ),
-                      ),
+                      ],
+                      if (preview?.alreadyMember == true) ...[
+                        const SizedBox(height: 10),
+                        Text('You are already a member of this apartment.',
+                            style: AppTypography.small
+                                .copyWith(color: AppColors.success)),
+                      ] else if (preview?.inOtherApartment == true) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'You already belong to another apartment. Leave it '
+                          'first (Profile → Apartment settings) to join this one.',
+                          style: AppTypography.small
+                              .copyWith(color: AppColors.error),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+                const SizedBox(height: 20),
+                if (preview?.alreadyMember == true)
+                  ElliMateButton(
+                    label: 'Open apartment',
+                    onPressed: () async {
+                      await PendingInvite.clear();
+                      if (context.mounted) context.go('/home');
+                    },
+                  )
+                else
+                  ElliMateButton(
+                    label: 'Confirm and join',
+                    onPressed:
+                        preview?.inOtherApartment == true ? null : _confirmJoin,
+                    isLoading: _isLoading,
+                  ),
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton(
+                    onPressed: _notNow,
+                    child: const Text('Not now'),
+                  ),
+                ),
               ],
-
-              const SizedBox(height: 32),
-              ElliMateButton(
-                label: 'Join Apartment',
-                onPressed: _joinApartment,
-                isLoading: _isLoading,
-              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ErrorBox extends StatelessWidget {
+  const _ErrorBox({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: AppColors.error, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTypography.small.copyWith(color: AppColors.error),
+            ),
+          ),
+        ],
       ),
     );
   }

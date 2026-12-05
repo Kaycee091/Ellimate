@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["TEAMID.com.ellimate.ellimate"],
+        "components": [{ "/": "/join", "comment": "Apartment invitations" }]
+      }
+    ]
+  }
+}

@@ -1,8 +1,24 @@
+import java.util.Properties
+import java.io.FileInputStream
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing: android/key.properties (git-ignored) points at the upload
+// keystore. Never commit that file or the keystore.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        FileInputStream(keystorePropertiesFile).use { load(it) }
+    }
+}
+val hasReleaseKey = keystorePropertiesFile.exists()
+val buildingRelease = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
 }
 
 android {
@@ -31,11 +47,33 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Keep WebRTC classes used by meetings when the release is shrunk.
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Customer-facing builds are never signed with the debug key.
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (buildingRelease) {
+                throw GradleException(
+                    "Release signing is not configured: create android/key.properties " +
+                        "(storePassword, keyPassword, keyAlias, storeFile). See README."
+                )
+            }
         }
     }
 }
@@ -46,4 +84,11 @@ dependencies {
 
 flutter {
     source = "../.."
+}
+
+// Push notifications (Firebase Cloud Messaging) are enabled automatically when
+// android/app/google-services.json is present. Without it the app still builds
+// and runs; notifications are then shown only while the app is open.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }

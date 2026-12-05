@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/back_navigation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,6 +13,7 @@ import '../../../shared/widgets/ellimate_avatar.dart';
 import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
 import '../../../shared/widgets/ellimate_states.dart';
+import '../../../core/security/app_lock_controller.dart';
 
 class AccountDetailsScreen extends ConsumerStatefulWidget {
   const AccountDetailsScreen({super.key});
@@ -24,6 +26,11 @@ class AccountDetailsScreen extends ConsumerStatefulWidget {
 class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _bioController = TextEditingController();
+  String _phoneVisibility = 'admins';
+  String _emailVisibility = 'members';
+  String _bioVisibility = 'members';
   bool _isLoading = false;
   bool _isUploadingImage = false;
   String? _errorMessage;
@@ -39,11 +46,39 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
     if (profile != null) {
       _nameController.text = profile.name;
     }
+    final userId = ref.read(currentUserProvider)?.id;
+    if (userId != null) {
+      ref
+          .read(profileRepositoryProvider)
+          .fetchContactSettings(userId)
+          .then((s) {
+        if (!mounted) return;
+        setState(() {
+          if (_phoneController.text.isEmpty && s['phone'] != null) {
+            _phoneController.text = s['phone']!;
+          }
+          if (_bioController.text.isEmpty && s['bio'] != null) {
+            _bioController.text = s['bio']!;
+          }
+          if (s['phone_visibility'] != null) {
+            _phoneVisibility = s['phone_visibility']!;
+          }
+          if (s['email_visibility'] != null) {
+            _emailVisibility = s['email_visibility']!;
+          }
+          if (s['bio_visibility'] != null) {
+            _bioVisibility = s['bio_visibility']!;
+          }
+        });
+      });
+    }
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
+    _bioController.dispose();
     super.dispose();
   }
 
@@ -58,11 +93,22 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
 
     try {
       final user = ref.read(currentUserProvider);
-      if (user == null) throw const AppAuthException(message: 'Not authenticated.');
+      if (user == null) {
+        throw const AppAuthException(message: 'Not authenticated.');
+      }
 
       await ref.read(profileRepositoryProvider).updateProfile(
             userId: user.id,
             name: _nameController.text,
+          );
+
+      await ref.read(profileRepositoryProvider).saveContactSettings(
+            userId: user.id,
+            phone: _phoneController.text,
+            bio: _bioController.text,
+            phoneVisibility: _phoneVisibility,
+            bioVisibility: _bioVisibility,
+            emailVisibility: _emailVisibility,
           );
 
       ref.invalidate(currentProfileProvider);
@@ -90,12 +136,13 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
 
     try {
       final picker = ImagePicker();
-      final image = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 85,
-      );
+      final image =
+          await AppLockController.whileSuspended(() => picker.pickImage(
+                source: ImageSource.gallery,
+                maxWidth: 800,
+                maxHeight: 800,
+                imageQuality: 85,
+              ));
       if (image == null) return;
 
       setState(() {
@@ -183,7 +230,8 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<AsyncValue<UserProfile?>>(currentProfileProvider, (previous, next) {
+    ref.listen<AsyncValue<UserProfile?>>(currentProfileProvider,
+        (previous, next) {
       next.whenData((profile) {
         if (profile != null && _nameController.text.isEmpty) {
           _nameController.text = profile.name;
@@ -198,7 +246,8 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.pop(),
+          tooltip: 'Back',
+          onPressed: () => goBackOrHome(context),
         ),
         title: Text('Account Details', style: AppTypography.sectionHeading),
       ),
@@ -315,7 +364,9 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
                   textCapitalization: TextCapitalization.words,
                   prefixIcon: Icons.person_outline_rounded,
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Name is required';
+                    if (v == null || v.trim().isEmpty) {
+                      return 'Name is required';
+                    }
                     if (v.trim().length < 2) return 'At least 2 characters';
                     return null;
                   },
@@ -345,6 +396,57 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                _VisibilityDropdown(
+                  label: 'Who can see your email',
+                  value: _emailVisibility,
+                  onChanged: (v) => setState(() => _emailVisibility = v),
+                ),
+                const SizedBox(height: 16),
+
+                ElliMateTextField(
+                  label: 'Phone (optional)',
+                  hint: 'e.g. +234 801 234 5678',
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  prefixIcon: Icons.phone_outlined,
+                  validator: (v) {
+                    final t = (v ?? '').trim();
+                    if (t.isEmpty) return null;
+                    if (!RegExp(r'^[0-9+() .-]{5,25}$').hasMatch(t)) {
+                      return 'Enter a valid phone number';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                _VisibilityDropdown(
+                  label: 'Who can see your phone',
+                  value: _phoneVisibility,
+                  onChanged: (v) => setState(() => _phoneVisibility = v),
+                ),
+                const SizedBox(height: 16),
+
+                ElliMateTextField(
+                  label: 'About / Bio (optional)',
+                  hint: 'A short note for your roommates',
+                  controller: _bioController,
+                  maxLines: 3,
+                  textCapitalization: TextCapitalization.sentences,
+                  prefixIcon: Icons.notes_rounded,
+                  validator: (v) {
+                    if ((v ?? '').trim().length > 300) {
+                      return 'Bio must be 300 characters or less';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                _VisibilityDropdown(
+                  label: 'Who can see your bio',
+                  value: _bioVisibility,
+                  onChanged: (v) => setState(() => _bioVisibility = v),
+                ),
 
                 if (_errorMessage != null) ...[
                   const SizedBox(height: 16),
@@ -355,8 +457,8 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(_errorMessage!,
-                        style:
-                            AppTypography.small.copyWith(color: AppColors.error)),
+                        style: AppTypography.small
+                            .copyWith(color: AppColors.error)),
                   ),
                 ],
 
@@ -401,6 +503,48 @@ class _AccountDetailsScreenState extends ConsumerState<AccountDetailsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _VisibilityDropdown extends StatelessWidget {
+  const _VisibilityDropdown({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Icon(Icons.visibility_outlined,
+            size: 16, color: AppColors.secondaryText),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(label, style: AppTypography.caption),
+        ),
+        DropdownButton<String>(
+          value: value,
+          underline: const SizedBox.shrink(),
+          style: AppTypography.caption.copyWith(
+            color: AppColors.primaryNavy,
+            fontWeight: FontWeight.w600,
+          ),
+          items: const [
+            DropdownMenuItem(value: 'members', child: Text('Roommates')),
+            DropdownMenuItem(value: 'admins', child: Text('Admins only')),
+            DropdownMenuItem(value: 'private', child: Text('Only me')),
+          ],
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+      ],
     );
   }
 }

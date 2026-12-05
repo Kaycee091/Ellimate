@@ -15,6 +15,8 @@ DECLARE
   v_user_c UUID := gen_random_uuid();
 
   v_apt_1 UUID;
+  v_created JSONB;
+  v_code_1 TEXT;
   v_booking_1 JSONB;
 
   v_booking_overlap_err BOOLEAN := FALSE;
@@ -57,14 +59,15 @@ BEGIN
     true
   );
 
-  v_apt_1 := (
-    public.create_apartment_with_admin(
-      'Apartment 101',
-      'Cozy flat',
-      'APT101',
-      v_user_a
-    )->>'id'
-  )::UUID;
+  -- (009: the server always generates the invitation code)
+  v_created := public.create_apartment_with_admin(
+    'Apartment 101',
+    'Cozy flat',
+    'APT101',
+    v_user_a
+  );
+  v_apt_1 := (v_created ->> 'id')::UUID;
+  v_code_1 := v_created ->> 'invite_code';
 
   IF NOT EXISTS (
     SELECT 1
@@ -125,7 +128,7 @@ BEGIN
   );
 
   PERFORM public.join_apartment_by_code(
-    'APT101',
+    v_code_1,
     v_user_b
   );
 
@@ -151,7 +154,7 @@ BEGIN
   BEGIN
 
     PERFORM public.join_apartment_by_code(
-      'APT101',
+      v_code_1,
       v_user_b
     );
 

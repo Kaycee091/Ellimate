@@ -66,6 +66,19 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         context.go('/verify-otp', extra: _emailController.text.trim());
       }
     } on AppAuthException catch (e) {
+      if (e.code == 'email_exists') {
+        if (mounted) {
+          context.go(
+            '/login',
+            extra: <String, String>{
+              'email': _emailController.text.trim(),
+              'message':
+                  'An account with this email already exists. Please log in instead.',
+            },
+          );
+        }
+        return;
+      }
       setState(() {
         _errorMessage = e.message;
         _errorCode = e.code;
@@ -77,8 +90,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       });
     } catch (e) {
       setState(() {
-        _errorMessage =
-            'Unable to create your account. Please try again.';
+        _errorMessage = 'Unable to create your account. Please try again.';
         _errorCode = null;
       });
     } finally {
@@ -277,8 +289,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       Expanded(
                         child: Text(
                           _errorMessage!,
-                          style:
-                              AppTypography.small.copyWith(color: AppColors.error),
+                          style: AppTypography.small
+                              .copyWith(color: AppColors.error),
                         ),
                       ),
                     ],
