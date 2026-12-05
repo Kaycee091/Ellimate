@@ -6,6 +6,8 @@ enum UpdateCategory {
   electricity,
   parcel,
   security,
+  visitor,
+  event,
   other;
 
   static UpdateCategory fromString(String value) {
@@ -22,6 +24,10 @@ enum UpdateCategory {
         return UpdateCategory.parcel;
       case 'security':
         return UpdateCategory.security;
+      case 'visitor':
+        return UpdateCategory.visitor;
+      case 'event':
+        return UpdateCategory.event;
       case 'other':
         return UpdateCategory.other;
       default:
@@ -45,6 +51,10 @@ enum UpdateCategory {
         return 'Parcel';
       case UpdateCategory.security:
         return 'Security';
+      case UpdateCategory.visitor:
+        return 'Visitors';
+      case UpdateCategory.event:
+        return 'Event';
       case UpdateCategory.other:
         return 'Other';
     }
@@ -66,6 +76,10 @@ enum UpdateCategory {
         return '📦';
       case UpdateCategory.security:
         return '🔒';
+      case UpdateCategory.visitor:
+        return '🚪';
+      case UpdateCategory.event:
+        return '📅';
       case UpdateCategory.other:
         return '📌';
     }
@@ -87,6 +101,10 @@ enum UpdateCategory {
         return 'parcel';
       case UpdateCategory.security:
         return 'security';
+      case UpdateCategory.visitor:
+        return 'visitor';
+      case UpdateCategory.event:
+        return 'event';
       case UpdateCategory.other:
         return 'other';
     }
@@ -127,8 +145,8 @@ class ApartmentUpdate {
       createdBy: json['created_by'] as String,
       title: json['title'] as String,
       description: json['description'] as String,
-      category: UpdateCategory.fromString(
-          (json['category'] as String?) ?? 'general'),
+      category:
+          UpdateCategory.fromString((json['category'] as String?) ?? 'general'),
       scheduledAt: json['scheduled_at'] != null
           ? DateTime.parse(json['scheduled_at'] as String)
           : null,

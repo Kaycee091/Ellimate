@@ -85,8 +85,7 @@ class _VerifyRecoveryOtpScreenState
   Future<void> _verifyRecoveryOtp() async {
     final otp = _otpController.text.trim();
     if (otp.length != 6) {
-      setState(() =>
-          _errorMessage = 'Please enter the 6-digit recovery code.');
+      setState(() => _errorMessage = 'Please enter the 6-digit recovery code.');
       return;
     }
     if (_isLoading) return;
@@ -142,8 +141,8 @@ class _VerifyRecoveryOtpScreenState
     } on AppException catch (e) {
       setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(() =>
-          _errorMessage = 'Unable to resend code. Please try again.');
+      setState(
+          () => _errorMessage = 'Unable to resend code. Please try again.');
     } finally {
       if (mounted) setState(() => _isResending = false);
     }
@@ -494,4 +493,3 @@ class BoxStyles {
     );
   }
 }
-

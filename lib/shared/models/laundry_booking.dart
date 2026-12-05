@@ -113,4 +113,28 @@ class LaundryBooking {
   }
 
   String get timeRange => '$startTime - $endTime';
+
+  /// Local start of the slot (booking times are stored as local wall-clock).
+  DateTime get startDateTime => _combine(startTime);
+
+  /// Local end of the slot.
+  DateTime get endDateTime => _combine(endTime);
+
+  DateTime _combine(String time) {
+    final parts = time.split(':');
+    final hour = int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 0;
+    final minute = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0;
+    return DateTime(bookingDate.year, bookingDate.month, bookingDate.day)
+        .add(Duration(hours: hour, minutes: minute));
+  }
+
+  /// Status derived from the clock, so the UI is correct even if the
+  /// server-side scheduler hasn't updated the row yet.
+  BookingStatus effectiveStatus([DateTime? now]) {
+    if (status == BookingStatus.cancelled) return BookingStatus.cancelled;
+    final t = now ?? DateTime.now();
+    if (!t.isBefore(endDateTime)) return BookingStatus.completed;
+    if (!t.isBefore(startDateTime)) return BookingStatus.current;
+    return BookingStatus.upcoming;
+  }
 }

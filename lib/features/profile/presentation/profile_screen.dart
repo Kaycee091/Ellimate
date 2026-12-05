@@ -1,12 +1,16 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/security/app_lock_controller.dart';
 import '../../../core/services/providers.dart';
 import '../../../features/auth/domain/auth_providers.dart';
 import '../../../shared/widgets/ellimate_avatar.dart';
 import '../../../shared/widgets/ellimate_states.dart';
+import 'profile_settings.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -27,7 +31,8 @@ class ProfileScreen extends ConsumerWidget {
         ),
         data: (profile) {
           final name = profile?.name ?? 'Unknown';
-          final role = membershipAsync.value?.role == 'admin' ? 'Admin' : 'Member';
+          final role =
+              membershipAsync.value?.role == 'admin' ? 'Admin' : 'Member';
           final apartmentName = apartmentAsync.value?.name ?? '';
 
           return SafeArea(
@@ -103,37 +108,15 @@ class ProfileScreen extends ConsumerWidget {
 
                   const SizedBox(height: 20),
 
-                  // Menu items
-                  _ProfileMenu(
-                    items: [
-                      _MenuItem(
-                        icon: Icons.person_outline_rounded,
-                        label: 'Account details',
-                        onTap: () => context.push('/settings/account'),
-                      ),
-                      _MenuItem(
-                        icon: Icons.notifications_outlined,
-                        label: 'Notifications',
-                        onTap: () => context.push('/settings/notifications'),
-                      ),
-                      _MenuItem(
-                        icon: Icons.apartment_rounded,
-                        label: 'Apartment settings',
-                        onTap: () => context.push('/settings/apartment'),
-                      ),
-                      _MenuItem(
-                        icon: Icons.lock_outline_rounded,
-                        label: 'Privacy',
-                        onTap: () => context.push('/settings/privacy'),
-                      ),
-                      _MenuItem(
-                        icon: Icons.help_outline_rounded,
-                        label: 'Help & Support',
-                        onTap: () => context.push('/settings/help'),
-                      ),
-                    ],
-                  ),
-
+                  // Every setting, grouped under headings (no separate
+                  // settings page)
+                  for (final section in profileSettingsSections(
+                    showAppPermissions: !kIsWeb,
+                  )) ...[
+                    _SectionHeading(section.title),
+                    _ProfileMenu(entries: section.entries),
+                    const SizedBox(height: 16),
+                  ],
                   const SizedBox(height: 12),
 
                   // Logout
@@ -152,9 +135,45 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: AppTypography.small.copyWith(
+                color: AppColors.secondaryText,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
 class _ProfileMenu extends StatelessWidget {
-  const _ProfileMenu({required this.items});
-  final List<_MenuItem> items;
+  const _ProfileMenu({required this.entries});
+  final List<SettingsEntry> entries;
+
+  Future<void> _open(BuildContext context, SettingsEntry entry) async {
+    if (entry.route != null) {
+      // Pushed on top of Profile so Back returns here
+      context.push(entry.route!);
+      return;
+    }
+    switch (entry.action!) {
+      case SettingsAction.appPermissions:
+        await AppLockController.whileSuspended(openAppSettings);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -167,54 +186,45 @@ class _ProfileMenu extends StatelessWidget {
         boxShadow: AppColors.cardShadow,
       ),
       child: Column(
-        children: items.asMap().entries.map((entry) {
-          final i = entry.key;
-          final item = entry.value;
-          return Column(
-            children: [
-              ListTile(
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: AppColors.lightCoral,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(item.icon,
-                      color: AppColors.primaryCoral, size: 20),
+        children: [
+          for (var i = 0; i < entries.length; i++) ...[
+            ListTile(
+              key: ValueKey('settings:${entries[i].label}'),
+              leading: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.lightCoral,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                title: Text(item.label, style: AppTypography.body),
-                trailing: const Icon(Icons.arrow_forward_ios_rounded,
-                    size: 14, color: AppColors.secondaryText),
-                onTap: item.onTap,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
+                child: Icon(entries[i].icon,
+                    color: AppColors.primaryCoral, size: 20),
               ),
-              if (i < items.length - 1)
-                const Divider(
-                    height: 1,
-                    indent: 68,
-                    color: AppColors.lightBorder),
-            ],
-          );
-        }).toList(),
+              title: Text(entries[i].label, style: AppTypography.body),
+              subtitle: entries[i].subtitle == null
+                  ? null
+                  : Text(entries[i].subtitle!, style: AppTypography.caption),
+              trailing: Icon(
+                  entries[i].route != null
+                      ? Icons.arrow_forward_ios_rounded
+                      : Icons.open_in_new_rounded,
+                  size: 14,
+                  color: AppColors.secondaryText),
+              onTap: () => _open(context, entries[i]),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            if (i < entries.length - 1)
+              const Divider(
+                  height: 1, indent: 68, color: AppColors.lightBorder),
+          ],
+        ],
       ),
     );
   }
-}
-
-class _MenuItem {
-  const _MenuItem({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
 }
 
 class _LogoutTile extends ConsumerWidget {
@@ -257,8 +267,7 @@ class _LogoutTile extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Log out?'),
-        content:
-            const Text('Are you sure you want to log out of ElliMate?'),
+        content: const Text('Are you sure you want to log out of ElliMate?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),

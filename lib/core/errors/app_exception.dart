@@ -62,7 +62,9 @@ class NotFoundException extends AppException {
 String friendlyError(Object error) {
   if (error is AppException) return error.message;
   final msg = error.toString().toLowerCase();
-  if (msg.contains('network') || msg.contains('socket') || msg.contains('connection')) {
+  if (msg.contains('network') ||
+      msg.contains('socket') ||
+      msg.contains('connection')) {
     return 'Unable to connect. Please check your internet connection.';
   }
   if (msg.contains('duplicate') || msg.contains('unique')) {

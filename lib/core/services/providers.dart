@@ -6,6 +6,10 @@ import '../../features/laundry/data/laundry_repository.dart';
 import '../../features/chat/data/chat_repository.dart';
 import '../../features/updates/data/updates_repository.dart';
 import '../../features/profile/data/profile_repository.dart';
+import '../../features/chores/data/chores_repository.dart';
+import '../../features/expenses/data/expenses_repository.dart';
+import '../../features/polls/data/polls_repository.dart';
+import '../../features/meetings/data/meetings_repository.dart';
 
 // Supabase client provider
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
@@ -35,4 +39,20 @@ final updatesRepositoryProvider = Provider<UpdatesRepository>((ref) {
 
 final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
   return ProfileRepository(ref.watch(supabaseClientProvider));
+});
+
+final choresRepositoryProvider = Provider<ChoresRepository>((ref) {
+  return ChoresRepository(ref.watch(supabaseClientProvider));
+});
+
+final expensesRepositoryProvider = Provider<ExpensesRepository>((ref) {
+  return ExpensesRepository(ref.watch(supabaseClientProvider));
+});
+
+final pollsRepositoryProvider = Provider<PollsRepository>((ref) {
+  return PollsRepository(ref.watch(supabaseClientProvider));
+});
+
+final meetingsRepositoryProvider = Provider<MeetingsRepository>((ref) {
+  return MeetingsRepository(ref.watch(supabaseClientProvider));
 });

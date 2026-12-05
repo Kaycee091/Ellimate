@@ -3,18 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/services/providers.dart';
 import '../../../core/utils/date_time_utils.dart';
 import '../../../features/auth/domain/auth_providers.dart';
 import '../../../shared/models/notification_preference.dart';
 import '../../../shared/widgets/ellimate_states.dart';
 
-final notificationsListProvider =
-    FutureProvider<List<AppNotification>>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return [];
-  return ref.read(profileRepositoryProvider).fetchNotifications(user.id);
-});
+/// Live (realtime) list of the user's notifications.
+final notificationsListProvider = notificationsStreamProvider;
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
@@ -28,7 +25,8 @@ class NotificationsScreen extends ConsumerWidget {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.pop(),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/home'),
         ),
         title: Text('Notifications', style: AppTypography.sectionHeading),
         actions: [
@@ -44,8 +42,8 @@ class NotificationsScreen extends ConsumerWidget {
             },
             child: Text(
               'Mark all read',
-              style: AppTypography.small
-                  .copyWith(color: AppColors.primaryCoral),
+              style:
+                  AppTypography.small.copyWith(color: AppColors.primaryCoral),
             ),
           ),
         ],
@@ -66,8 +64,8 @@ class NotificationsScreen extends ConsumerWidget {
               : ListView.builder(
                   padding: const EdgeInsets.all(20),
                   itemCount: notifications.length,
-                  itemBuilder: (context, i) =>
-                      _NotificationCard(notification: notifications[i], ref: ref),
+                  itemBuilder: (context, i) => _NotificationCard(
+                      notification: notifications[i], ref: ref),
                 ),
         ),
       ),
@@ -90,6 +88,16 @@ class _NotificationCard extends StatelessWidget {
       case 'update':
       case 'apartment':
         return Icons.campaign_rounded;
+      case 'chore':
+        return Icons.cleaning_services_rounded;
+      case 'expense':
+        return Icons.account_balance_wallet_rounded;
+      case 'poll':
+        return Icons.how_to_vote_rounded;
+      case 'meeting':
+        return Icons.groups_rounded;
+      case 'system':
+        return Icons.group_rounded;
       default:
         return Icons.notifications_rounded;
     }
@@ -104,6 +112,16 @@ class _NotificationCard extends StatelessWidget {
         return AppColors.primaryCoral;
       case 'update':
         return AppColors.success;
+      case 'chore':
+        return AppColors.warning;
+      case 'expense':
+        return AppColors.purple;
+      case 'poll':
+        return AppColors.blue;
+      case 'meeting':
+        return AppColors.success;
+      case 'system':
+        return AppColors.primaryNavy;
       default:
         return AppColors.purple;
     }
@@ -118,6 +136,10 @@ class _NotificationCard extends StatelessWidget {
               .read(profileRepositoryProvider)
               .markNotificationRead(notification.id);
           ref.invalidate(notificationsListProvider);
+        }
+        final route = notification.data?['route'];
+        if (route is String && route != '/notifications') {
+          NotificationService.navigateTo(route);
         }
       },
       child: Container(
@@ -154,11 +176,37 @@ class _NotificationCard extends StatelessWidget {
                   Text(notification.title, style: AppTypography.bodyMedium),
                   const SizedBox(height: 2),
                   Text(notification.message,
-                      style: AppTypography.small, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      style: AppTypography.small,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 4),
-                  Text(
-                    DateTimeUtils.formatRelative(notification.createdAt),
-                    style: AppTypography.caption,
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: _iconColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          notification.categoryLabel,
+                          style: AppTypography.caption.copyWith(
+                            color: _iconColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          DateTimeUtils.formatNotificationStamp(
+                              notification.createdAt),
+                          style: AppTypography.caption,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

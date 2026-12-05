@@ -24,6 +24,106 @@ class ProfileRepository {
     }
   }
 
+  /// The user's own phone number (shared only with their apartment admins).
+  Future<String?> fetchPhone(String userId) async {
+    try {
+      final data = await _supabase
+          .from('profile_contact')
+          .select('phone')
+          .eq('user_id', userId)
+          .maybeSingle();
+      return data?['phone'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Saves (or with an empty value, removes) the user's phone number.
+  Future<void> savePhone({required String userId, String? phone}) async {
+    final value = (phone ?? '').trim();
+    try {
+      if (value.isEmpty) {
+        await _supabase.from('profile_contact').upsert({
+          'user_id': userId,
+          'phone': null,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      } else {
+        await _supabase.from('profile_contact').upsert({
+          'user_id': userId,
+          'phone': value,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      }
+    } catch (e) {
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('check') || msg.contains('23514')) {
+        throw const ValidationException(
+          message: 'Please enter a valid phone number.',
+        );
+      }
+      throw DatabaseException(
+        message: 'Unable to save your phone number.',
+        originalError: e,
+      );
+    }
+  }
+
+  Future<Map<String, String?>> fetchContactSettings(String userId) async {
+    try {
+      final data = await _supabase
+          .from('profile_contact')
+          .select(
+              'phone, bio, phone_visibility, bio_visibility, email_visibility')
+          .eq('user_id', userId)
+          .maybeSingle();
+      if (data == null) return {};
+      return {
+        'phone': data['phone'] as String?,
+        'bio': data['bio'] as String?,
+        'phone_visibility': data['phone_visibility'] as String?,
+        'bio_visibility': data['bio_visibility'] as String?,
+        'email_visibility': data['email_visibility'] as String?,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveContactSettings({
+    required String userId,
+    required String phone,
+    required String bio,
+    required String phoneVisibility,
+    required String bioVisibility,
+    required String emailVisibility,
+  }) async {
+    try {
+      final cleanPhone = phone.trim();
+      final cleanBio = bio.trim();
+      await _supabase.from('profile_contact').upsert({
+        'user_id': userId,
+        'phone': cleanPhone.isEmpty ? null : cleanPhone,
+        'bio': cleanBio.isEmpty ? null : cleanBio,
+        'phone_visibility': phoneVisibility,
+        'bio_visibility': bioVisibility,
+        'email_visibility': emailVisibility,
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+    } catch (e) {
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('check') || msg.contains('23514')) {
+        throw const ValidationException(
+          message: 'Please enter a valid phone number or bio.',
+        );
+      }
+      throw DatabaseException(
+        message: 'Unable to save your contact & privacy settings.',
+        originalError: e,
+      );
+    }
+  }
+
   Future<UserProfile> updateProfile({
     required String userId,
     required String name,
@@ -56,7 +156,8 @@ class ProfileRepository {
       final bytes = await image.readAsBytes();
       if (bytes.isEmpty) {
         throw const DatabaseException(
-          message: 'The selected image is empty. Please choose a different file.',
+          message:
+              'The selected image is empty. Please choose a different file.',
         );
       }
 
@@ -88,9 +189,7 @@ class ProfileRepository {
 
       final path = '$userId/avatar.$ext';
 
-      await _supabase.storage
-          .from('profile-images')
-          .uploadBinary(
+      await _supabase.storage.from('profile-images').uploadBinary(
             path,
             bytes,
             fileOptions: FileOptions(
@@ -99,21 +198,17 @@ class ProfileRepository {
             ),
           );
 
-      final baseUrl = _supabase.storage
-          .from('profile-images')
-          .getPublicUrl(path);
+      final baseUrl =
+          _supabase.storage.from('profile-images').getPublicUrl(path);
 
       // Add a timestamp query parameter to bust browser and network image cache
       final url = '$baseUrl?t=${DateTime.now().millisecondsSinceEpoch}';
 
       // Update profile with new avatar URL
-      await _supabase
-          .from('profiles')
-          .update({
-            'avatar_url': url,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', userId);
+      await _supabase.from('profiles').update({
+        'avatar_url': url,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', userId);
 
       return url;
     } on StorageException catch (e) {
@@ -163,6 +258,12 @@ class ProfileRepository {
     required bool chatMessages,
     required bool apartmentUpdates,
     required bool bookingConfirmations,
+    bool? chores,
+    bool? expenses,
+    bool? enabled,
+    bool? polls,
+    bool? membership,
+    bool? meetings,
   }) async {
     try {
       final existing = await _supabase
@@ -177,6 +278,12 @@ class ProfileRepository {
         'chat_messages': chatMessages,
         'apartment_updates': apartmentUpdates,
         'booking_confirmations': bookingConfirmations,
+        if (chores != null) 'chores': chores,
+        if (expenses != null) 'expenses': expenses,
+        if (enabled != null) 'enabled': enabled,
+        if (polls != null) 'polls': polls,
+        if (membership != null) 'membership': membership,
+        if (meetings != null) 'meetings': meetings,
         'updated_at': DateTime.now().toIso8601String(),
       };
 
@@ -211,6 +318,17 @@ class ProfileRepository {
     required String platform,
   }) async {
     try {
+      // Moves the token to this account if another account used this phone
+      // before (so pushes never reach the wrong person).
+      await _supabase.rpc('register_device_token', params: {
+        'p_token': token,
+        'p_platform': platform,
+      });
+      return;
+    } catch (_) {
+      // Database before migration 009: plain upsert below
+    }
+    try {
       await _supabase.from('device_tokens').upsert({
         'user_id': userId,
         'token': token,
@@ -231,9 +349,7 @@ class ProfileRepository {
           .order('created_at', ascending: false)
           .limit(50);
 
-      return (data as List)
-          .map((n) => AppNotification.fromJson(n))
-          .toList();
+      return (data as List).map((n) => AppNotification.fromJson(n)).toList();
     } catch (e) {
       return [];
     }
@@ -243,8 +359,7 @@ class ProfileRepository {
     try {
       await _supabase
           .from('notifications')
-          .update({'is_read': true})
-          .eq('id', notificationId);
+          .update({'is_read': true}).eq('id', notificationId);
     } catch (_) {}
   }
 

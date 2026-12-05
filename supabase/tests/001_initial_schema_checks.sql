@@ -135,7 +135,7 @@ BEGIN
 
   -- 5. Check Required Query Indexes
   FOREACH v_idx IN ARRAY ARRAY[
-    'apartments_invite_code_idx',
+    'apartments_invite_code_active_idx', -- renamed by 009 (one active code)
     'apartment_members_user_id_idx',
     'laundry_bookings_apt_date_status_idx',
     'chat_messages_apartment_created_idx',

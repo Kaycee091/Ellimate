@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/back_navigation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
@@ -38,9 +38,9 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
       final apartment = await ref.read(currentApartmentProvider.future);
       if (apartment == null) return;
       final slots = await ref.read(laundryRepositoryProvider).fetchBookedSlots(
-        apartmentId: apartment.id,
-        date: _selectedDate,
-      );
+            apartmentId: apartment.id,
+            date: _selectedDate,
+          );
       if (mounted) setState(() => _bookedSlots = slots);
     } catch (_) {
     } finally {
@@ -60,7 +60,9 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
     try {
       final user = ref.read(currentUserProvider);
       final apartment = await ref.read(currentApartmentProvider.future);
-      if (user == null || apartment == null) throw const AppAuthException(message: 'Not authenticated.');
+      if (user == null || apartment == null) {
+        throw const AppAuthException(message: 'Not authenticated.');
+      }
 
       final startHour = AppConstants.laundryTimeSlots[_selectedSlot!];
       final endHour = startHour + 1;
@@ -68,12 +70,12 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
       final endTime = '${endHour.toString().padLeft(2, '0')}:00:00';
 
       await ref.read(laundryRepositoryProvider).createBooking(
-        apartmentId: apartment.id,
-        userId: user.id,
-        bookingDate: _selectedDate,
-        startTime: startTime,
-        endTime: endTime,
-      );
+            apartmentId: apartment.id,
+            userId: user.id,
+            bookingDate: _selectedDate,
+            startTime: startTime,
+            endTime: endTime,
+          );
 
       ref.invalidate(laundryBookingsProvider);
 
@@ -81,7 +83,7 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Laundry slot booked successfully!')),
         );
-        context.pop();
+        goBackOrHome(context);
       }
     } on ConflictException catch (e) {
       setState(() => _errorMessage = e.message);
@@ -102,7 +104,8 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
 
   bool _isSlotPast(int hour) {
     final now = DateTime.now();
-    final slotDate = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day, hour);
+    final slotDate = DateTime(
+        _selectedDate.year, _selectedDate.month, _selectedDate.day, hour);
     return slotDate.isBefore(now);
   }
 
@@ -113,7 +116,8 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.pop(),
+          tooltip: 'Back',
+          onPressed: () => goBackOrHome(context),
         ),
         title: Text('Book Laundry', style: AppTypography.sectionHeading),
       ),
@@ -144,7 +148,9 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
                   const SizedBox(height: 12),
 
                   if (_isLoadingSlots)
-                    const Center(child: CircularProgressIndicator(color: AppColors.primaryCoral))
+                    const Center(
+                        child: CircularProgressIndicator(
+                            color: AppColors.primaryCoral))
                   else
                     Column(
                       children: AppConstants.laundryTimeSlots
@@ -157,7 +163,8 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
                                 isBooked: _isSlotBooked(entry.value),
                                 isPast: _isSlotPast(entry.value),
                                 onTap: () {
-                                  if (!_isSlotBooked(entry.value) && !_isSlotPast(entry.value)) {
+                                  if (!_isSlotBooked(entry.value) &&
+                                      !_isSlotPast(entry.value)) {
                                     setState(() => _selectedSlot = entry.key);
                                   }
                                 },
@@ -175,7 +182,8 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
                       ),
                       child: Text(
                         _errorMessage!,
-                        style: AppTypography.small.copyWith(color: AppColors.error),
+                        style: AppTypography.small
+                            .copyWith(color: AppColors.error),
                       ),
                     ),
                   ],
@@ -188,7 +196,10 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
       ),
       bottomNavigationBar: Padding(
         padding: EdgeInsets.fromLTRB(
-          20, 12, 20, 12 + MediaQuery.of(context).padding.bottom,
+          20,
+          12,
+          20,
+          12 + MediaQuery.of(context).padding.bottom,
         ),
         child: ElliMateButton(
           label: 'Confirm Booking',
@@ -201,7 +212,8 @@ class _BookLaundryScreenState extends ConsumerState<BookLaundryScreen> {
 }
 
 class _DateSelector extends StatelessWidget {
-  const _DateSelector({required this.selectedDate, required this.onDateChanged});
+  const _DateSelector(
+      {required this.selectedDate, required this.onDateChanged});
   final DateTime selectedDate;
   final void Function(DateTime) onDateChanged;
 
@@ -238,13 +250,16 @@ class _DateSelector extends StatelessWidget {
                   Text(
                     DateFormat('d').format(date),
                     style: AppTypography.bodySemiBold.copyWith(
-                      color: isSelected ? AppColors.white : AppColors.primaryNavy,
+                      color:
+                          isSelected ? AppColors.white : AppColors.primaryNavy,
                     ),
                   ),
                   Text(
                     DateFormat('MMM').format(date),
                     style: AppTypography.caption.copyWith(
-                      color: isSelected ? AppColors.white.withValues(alpha: 0.8) : AppColors.secondaryText,
+                      color: isSelected
+                          ? AppColors.white.withValues(alpha: 0.8)
+                          : AppColors.secondaryText,
                     ),
                   ),
                 ],
@@ -316,7 +331,8 @@ class _TimeSlotCard extends StatelessWidget {
             const Spacer(),
             if (isBooked)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppColors.error.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
@@ -330,12 +346,16 @@ class _TimeSlotCard extends StatelessWidget {
                 ),
               )
             else if (isPast)
-              Text('Past', style: AppTypography.small.copyWith(color: AppColors.secondaryText.withValues(alpha: 0.5)))
+              Text('Past',
+                  style: AppTypography.small.copyWith(
+                      color: AppColors.secondaryText.withValues(alpha: 0.5)))
             else if (isSelected)
-              const Icon(Icons.radio_button_checked_rounded, color: AppColors.white, size: 20)
+              const Icon(Icons.radio_button_checked_rounded,
+                  color: AppColors.white, size: 20)
             else ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppColors.success.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
@@ -349,7 +369,8 @@ class _TimeSlotCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.radio_button_unchecked_rounded, color: AppColors.border, size: 20),
+              const Icon(Icons.radio_button_unchecked_rounded,
+                  color: AppColors.border, size: 20),
             ],
           ],
         ),

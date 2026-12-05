@@ -54,7 +54,9 @@ class _ElliMateTextFieldState extends State<ElliMateTextField> {
         const SizedBox(height: 6),
         TextFormField(
           controller: widget.controller,
-          keyboardType: widget.isPassword ? TextInputType.visiblePassword : widget.keyboardType,
+          keyboardType: widget.isPassword
+              ? TextInputType.visiblePassword
+              : widget.keyboardType,
           obscureText: widget.isPassword && _obscureText,
           validator: widget.validator,
           textInputAction: widget.textInputAction,
@@ -68,13 +70,16 @@ class _ElliMateTextFieldState extends State<ElliMateTextField> {
           decoration: InputDecoration(
             hintText: widget.hint,
             prefixIcon: widget.prefixIcon != null
-                ? Icon(widget.prefixIcon, color: AppColors.secondaryText, size: 20)
+                ? Icon(widget.prefixIcon,
+                    color: AppColors.secondaryText, size: 20)
                 : null,
             suffixIcon: widget.isPassword
                 ? GestureDetector(
                     onTap: () => setState(() => _obscureText = !_obscureText),
                     child: Icon(
-                      _obscureText ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      _obscureText
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
                       color: AppColors.secondaryText,
                       size: 20,
                     ),

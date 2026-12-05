@@ -56,7 +56,7 @@ class UpdatesRepository {
             'title': title.trim(),
             'description': description.trim(),
             'category': category.name,
-            'scheduled_at': scheduledAt?.toIso8601String(),
+            'scheduled_at': scheduledAt?.toUtc().toIso8601String(),
           })
           .select()
           .single();
@@ -72,7 +72,18 @@ class UpdatesRepository {
 
   Future<void> deleteUpdate(String updateId) async {
     try {
-      await _supabase.from('apartment_updates').delete().eq('id', updateId);
+      final rows = await _supabase
+          .from('apartment_updates')
+          .delete()
+          .eq('id', updateId)
+          .select('id');
+      // Nothing deleted: not allowed (RLS filters it out silently).
+      if ((rows as List).isEmpty) {
+        throw const AppAuthException(
+            message: "You don't have permission to delete this update.");
+      }
+    } on AppException {
+      rethrow;
     } catch (e) {
       throw DatabaseException(message: 'Unable to delete update.');
     }

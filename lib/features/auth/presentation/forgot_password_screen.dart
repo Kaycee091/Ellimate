@@ -93,7 +93,6 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 ),
               ),
               const SizedBox(height: 32),
-
               ElliMateTextField(
                 label: 'Email',
                 hint: 'example@email.com',
@@ -111,7 +110,6 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                   return null;
                 },
               ),
-
               if (_errorMessage != null) ...[
                 const SizedBox(height: 16),
                 Container(
@@ -143,7 +141,6 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                   ),
                 ),
               ],
-
               const SizedBox(height: 28),
               ElliMateButton(
                 label: 'Send Recovery Code',
@@ -152,7 +149,6 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 icon: Icons.arrow_forward_rounded,
               ),
               const SizedBox(height: 20),
-
               Center(
                 child: GestureDetector(
                   onTap: () => context.go('/login'),

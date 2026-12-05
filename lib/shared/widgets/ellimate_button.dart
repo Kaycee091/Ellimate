@@ -29,7 +29,8 @@ class ElliMateButton extends StatelessWidget {
         onPressed: isLoading ? null : onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primaryCoral,
-          disabledBackgroundColor: AppColors.primaryCoral.withValues(alpha: 0.6),
+          disabledBackgroundColor:
+              AppColors.primaryCoral.withValues(alpha: 0.6),
           foregroundColor: AppColors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),

@@ -9,7 +9,14 @@ import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({
+    super.key,
+    this.initialEmail,
+    this.initialMessage,
+  });
+
+  final String? initialEmail;
+  final String? initialMessage;
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -22,6 +29,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isLoading = false;
   String? _errorMessage;
   String? _errorCode;
+  String? _infoMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialEmail != null && widget.initialEmail!.isNotEmpty) {
+      _emailController.text = widget.initialEmail!;
+    }
+    _infoMessage = widget.initialMessage;
+  }
 
   @override
   void dispose() {
@@ -38,29 +55,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _isLoading = true;
       _errorMessage = null;
       _errorCode = null;
+      _infoMessage = null;
     });
 
     try {
       await ref.read(authRepositoryProvider).signIn(
-        email: _emailController.text,
-        password: _passwordController.text,
-      );
+            email: _emailController.text,
+            password: _passwordController.text,
+          );
 
       if (!mounted) return;
 
       // Check apartment membership
       final user = ref.read(authRepositoryProvider).currentUser;
       if (user != null) {
-        final membership = await ref
-            .read(apartmentRepositoryProvider)
-            .fetchCurrentMembership(user.id);
+        String destination = '/home';
+        try {
+          final membership = await ref
+              .read(apartmentRepositoryProvider)
+              .fetchCurrentMembership(user.id);
+          if (membership == null) destination = '/apartment/setup';
+        } catch (_) {
+          // Logged in, but the lookup failed: Home shows a retry state.
+        }
 
         if (!mounted) return;
-        if (membership != null) {
-          context.go('/home');
-        } else {
-          context.go('/apartment/setup');
-        }
+        context.go(destination);
       }
     } on AppAuthException catch (e) {
       setState(() {
@@ -147,6 +167,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 8),
+                    if (_infoMessage != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryCoral.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color:
+                                AppColors.primaryCoral.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.info_outline_rounded,
+                              color: AppColors.primaryCoral,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _infoMessage!,
+                                style: AppTypography.small.copyWith(
+                                  color: AppColors.primaryNavy,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     ElliMateTextField(
                       label: 'Email',
                       hint: 'example@email.com',
@@ -155,7 +208,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       prefixIcon: Icons.email_outlined,
                       textInputAction: TextInputAction.next,
                       validator: (v) {
-                        if (v == null || v.trim().isEmpty) return 'Email is required';
+                        if (v == null || v.trim().isEmpty) {
+                          return 'Email is required';
+                        }
                         return null;
                       },
                     ),
@@ -168,11 +223,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _login(),
                       validator: (v) {
-                        if (v == null || v.isEmpty) return 'Password is required';
+                        if (v == null || v.isEmpty) {
+                          return 'Password is required';
+                        }
                         return null;
                       },
                     ),
-
                     const SizedBox(height: 12),
                     Align(
                       alignment: Alignment.centerRight,
@@ -186,7 +242,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                       ),
                     ),
-
                     if (_errorMessage != null) ...[
                       const SizedBox(height: 16),
                       Container(
@@ -194,19 +249,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         decoration: BoxDecoration(
                           color: AppColors.error.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                          border: Border.all(
+                              color: AppColors.error.withValues(alpha: 0.3)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                                const Icon(Icons.error_outline,
+                                    color: AppColors.error, size: 18),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     _errorMessage!,
-                                    style: AppTypography.small.copyWith(color: AppColors.error),
+                                    style: AppTypography.small
+                                        .copyWith(color: AppColors.error),
                                   ),
                                 ),
                               ],
@@ -233,7 +291,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                       ),
                     ],
-
                     const SizedBox(height: 28),
                     ElliMateButton(
                       label: 'Log In',
@@ -241,7 +298,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       isLoading: _isLoading,
                     ),
                     const SizedBox(height: 24),
-
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [

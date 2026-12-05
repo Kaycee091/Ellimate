@@ -42,21 +42,25 @@ class _CreateApartmentScreenState extends ConsumerState<CreateApartmentScreen> {
 
     try {
       final user = ref.read(currentUserProvider);
-      if (user == null) throw const AppAuthException(message: 'Not authenticated.');
+      if (user == null) {
+        throw const AppAuthException(message: 'Not authenticated.');
+      }
 
       await ref.read(apartmentRepositoryProvider).createApartment(
-        name: _nameController.text,
-        description: _descriptionController.text.isEmpty
-            ? null
-            : _descriptionController.text,
-        userId: user.id,
-      );
+            name: _nameController.text,
+            description: _descriptionController.text.isEmpty
+                ? null
+                : _descriptionController.text,
+            userId: user.id,
+          );
 
+      invalidateApartmentData(ref.invalidate);
       if (mounted) context.go('/home');
     } on AppException catch (e) {
       setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(() => _errorMessage = 'Unable to create apartment. Please try again.');
+      setState(() =>
+          _errorMessage = 'Unable to create apartment. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -86,7 +90,10 @@ class _CreateApartmentScreenState extends ConsumerState<CreateApartmentScreen> {
                 height: 160,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [AppColors.primaryCoral.withValues(alpha: 0.8), AppColors.blue.withValues(alpha: 0.8)],
+                    colors: [
+                      AppColors.primaryCoral.withValues(alpha: 0.8),
+                      AppColors.blue.withValues(alpha: 0.8)
+                    ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -95,15 +102,18 @@ class _CreateApartmentScreenState extends ConsumerState<CreateApartmentScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.add_home_rounded, size: 52, color: AppColors.white),
+                    const Icon(Icons.add_home_rounded,
+                        size: 52, color: AppColors.white),
                     const SizedBox(height: 8),
                     Text(
                       'Create your apartment',
-                      style: AppTypography.sectionHeading.copyWith(color: AppColors.white),
+                      style: AppTypography.sectionHeading
+                          .copyWith(color: AppColors.white),
                     ),
                     Text(
                       'Set up and invite your roommates.',
-                      style: AppTypography.small.copyWith(color: AppColors.white.withValues(alpha: 0.85)),
+                      style: AppTypography.small.copyWith(
+                          color: AppColors.white.withValues(alpha: 0.85)),
                     ),
                   ],
                 ),
@@ -118,8 +128,12 @@ class _CreateApartmentScreenState extends ConsumerState<CreateApartmentScreen> {
                 textCapitalization: TextCapitalization.words,
                 prefixIcon: Icons.apartment_rounded,
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Apartment name is required';
-                  if (v.trim().length < 2) return 'Name must be at least 2 characters';
+                  if (v == null || v.trim().isEmpty) {
+                    return 'Apartment name is required';
+                  }
+                  if (v.trim().length < 2) {
+                    return 'Name must be at least 2 characters';
+                  }
                   return null;
                 },
               ),
