@@ -14,18 +14,12 @@ import '../../../shared/widgets/ellimate_states.dart';
 import '../../roommates/presentation/roommates_screen.dart';
 import '../../../shared/models/member_permissions.dart';
 
-/// The apartment's expenses, kept live with Supabase Realtime.
+/// The apartment's expenses, with shares and payments. Kept live by the
+/// apartment Realtime channel (core/services/realtime_sync.dart).
 final expensesProvider = FutureProvider<List<Expense>>((ref) async {
   final apartment = await ref.watch(currentApartmentProvider.future);
   if (apartment == null) return [];
-  final repo = ref.read(expensesRepositoryProvider);
-  final client = ref.read(supabaseClientProvider);
-  final channel = repo.subscribe(
-    apartmentId: apartment.id,
-    onChange: () => ref.invalidateSelf(),
-  );
-  ref.onDispose(() => client.removeChannel(channel));
-  return repo.fetchExpenses(apartment.id);
+  return ref.read(expensesRepositoryProvider).fetchExpenses(apartment.id);
 });
 
 /// Roommates by user id.

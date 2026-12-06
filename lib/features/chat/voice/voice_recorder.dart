@@ -85,9 +85,12 @@ class VoiceRecorderController extends ChangeNotifier {
       }
       final config = RecordConfig(
         encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc,
-        bitRate: 64000,
-        sampleRate: 44100,
+        bitRate: VoiceNoteLimits.bitRate,
+        sampleRate: VoiceNoteLimits.sampleRate,
         numChannels: 1,
+        // Phone's own speech clean-up, where the device has it.
+        autoGain: true,
+        noiseSuppress: true,
       );
       var path = '';
       if (!kIsWeb) {

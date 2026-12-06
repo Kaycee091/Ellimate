@@ -10,6 +10,7 @@ import '../../features/chores/data/chores_repository.dart';
 import '../../features/expenses/data/expenses_repository.dart';
 import '../../features/polls/data/polls_repository.dart';
 import '../../features/meetings/data/meetings_repository.dart';
+import '../../features/settings/data/support_repository.dart';
 
 // Supabase client provider
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
@@ -55,4 +56,8 @@ final pollsRepositoryProvider = Provider<PollsRepository>((ref) {
 
 final meetingsRepositoryProvider = Provider<MeetingsRepository>((ref) {
   return MeetingsRepository(ref.watch(supabaseClientProvider));
+});
+
+final supportRepositoryProvider = Provider<SupportRepository>((ref) {
+  return SupportRepository(ref.watch(supabaseClientProvider));
 });

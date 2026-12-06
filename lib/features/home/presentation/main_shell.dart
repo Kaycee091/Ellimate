@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../features/auth/domain/auth_providers.dart';
+import '../../../shared/models/apartment.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../chat/presentation/chat_screen.dart' show chatUnreadCountProvider;
@@ -39,9 +40,12 @@ class MainShell extends ConsumerWidget {
 
     // Signed in but not (or no longer) in an apartment, e.g. removed by the
     // admin: go to apartment setup instead of showing empty screens.
+    // Only on a confirmed answer: while the apartment reloads (e.g. right
+    // after joining) Riverpod still holds the previous value, which can be
+    // the "no apartment" from before the join.
     final apartment = ref.watch(currentApartmentProvider);
     final userId = ref.watch(currentUserIdProvider);
-    if (userId != null && apartment is AsyncData && apartment.value == null) {
+    if (shouldLeaveForSetup(userId: userId, apartment: apartment)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) context.go('/apartment/setup');
       });
@@ -150,3 +154,15 @@ class MainShell extends ConsumerWidget {
     );
   }
 }
+
+/// Whether the signed-in user is confirmed to have no apartment (removed by
+/// an admin, left on another device), so the shell should go to setup.
+/// Never while the apartment is still loading or reloading.
+bool shouldLeaveForSetup({
+  required String? userId,
+  required AsyncValue<Apartment?> apartment,
+}) =>
+    userId != null &&
+    apartment is AsyncData<Apartment?> &&
+    !apartment.isLoading &&
+    apartment.value == null;

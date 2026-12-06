@@ -13,11 +13,13 @@ import '../../../shared/models/notification_preference.dart';
 import '../../../shared/widgets/ellimate_states.dart';
 
 final notifPrefsProvider = FutureProvider<NotificationPreference?>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return null;
+  // The id only: not reloaded on every hourly token refresh. Changes made on
+  // another device arrive over Realtime (core/services/realtime_sync.dart).
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return null;
   return ref
       .read(profileRepositoryProvider)
-      .fetchNotificationPreferences(user.id);
+      .fetchNotificationPreferences(userId);
 });
 
 class NotificationsSettingsScreen extends ConsumerStatefulWidget {
@@ -299,7 +301,8 @@ class _NotificationsSettingsScreenState
                               icon: Icons.groups_outlined,
                               title: 'Meetings',
                               subtitle:
-                                  'Scheduled, changed, starting and cancelled',
+                                  'Scheduled, changed and cancelled. Rings once '
+                                  'when a meeting you can join starts',
                               value: _meetings!,
                               onChanged: (v) {
                                 setState(() => _meetings = v);
@@ -423,7 +426,8 @@ class _PhonePermissionNote extends StatelessWidget {
               Text(
                 'ElliMate cannot show alerts until you allow them in the '
                 "phone's settings (Settings → Apps → Ellimate → "
-                'Notifications). You will still see everything in the app.',
+                'Notifications). You will still see everything in the app, '
+                'but meeting starts cannot ring.',
                 style: AppTypography.small,
               ),
               const SizedBox(height: 8),

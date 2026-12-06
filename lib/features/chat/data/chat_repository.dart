@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/services/sync_logic.dart' show isPostgresReady;
 import '../../../shared/models/chat_message.dart';
 import '../voice/voice_note_utils.dart';
 
@@ -204,6 +205,9 @@ class ChatRepository {
     required String userId,
     required Uint8List bytes,
     required String filename,
+    /// The message id: the same message always gets the same file name, so
+    /// a retry finds the file it already uploaded instead of adding a copy.
+    String? fileId,
   }) async {
     final info = validateAttachment(
       filename: filename,
@@ -211,7 +215,8 @@ class ChatRepository {
     );
 
     final sanitized = filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final storagePath = '$apartmentId/$userId/${const Uuid().v4()}_$sanitized';
+    final storagePath =
+        '$apartmentId/$userId/${fileId ?? const Uuid().v4()}_$sanitized';
 
     Future<void> upload(String contentType) =>
         _supabase.storage.from(AppConstants.chatAttachmentsBucket).uploadBinary(
@@ -224,6 +229,16 @@ class ChatRepository {
       try {
         await upload(info.mime);
       } on StorageException catch (e) {
+        // Stored by an earlier attempt for this message: reuse it.
+        if (fileId != null && _alreadyStored(e)) {
+          return UploadedChatAttachment(
+            path: storagePath,
+            name: filename,
+            mime: info.mime,
+            size: bytes.length,
+            type: info.type,
+          );
+        }
         // A bucket that still lists allowed types (before migration 007)
         // refuses e.g. ZIP files: store them as generic binary instead. The
         // message keeps the real type, so the app still shows it correctly.
@@ -310,10 +325,7 @@ class ChatRepository {
           );
     } on StorageException catch (e) {
       final m = e.message.toLowerCase();
-      final exists = e.statusCode == '409' ||
-          m.contains('already exists') ||
-          m.contains('duplicate');
-      if (!exists) {
+      if (!_alreadyStored(e)) {
         if (e.statusCode == '404' || m.contains('bucket not found')) {
           throw const DatabaseException(
             message:
@@ -341,6 +353,13 @@ class ChatRepository {
     );
   }
 
+  static bool _alreadyStored(StorageException e) {
+    final m = e.message.toLowerCase();
+    return e.statusCode == '409' ||
+        m.contains('already exists') ||
+        m.contains('duplicate');
+  }
+
   /// Short-lived (10 minute) link to play a voice note. Only the sender and
   /// the apartment's members get one (storage policies, migration 011).
   Future<String> getVoiceNoteUrl(String path) async {
@@ -348,6 +367,17 @@ class ChatRepository {
       return await _supabase.storage
           .from(VoiceNoteLimits.bucket)
           .createSignedUrl(path, 600);
+    } catch (e) {
+      throw DatabaseException(
+          message: 'Unable to play the voice note.', originalError: e);
+    }
+  }
+
+  /// The voice note file itself, downloaded once with the user's session
+  /// (storage policies decide; no shareable link is created).
+  Future<Uint8List> downloadVoiceNote(String path) async {
+    try {
+      return await _supabase.storage.from(VoiceNoteLimits.bucket).download(path);
     } catch (e) {
       throw DatabaseException(
           message: 'Unable to play the voice note.', originalError: e);
@@ -394,6 +424,22 @@ class ChatRepository {
           .single();
 
       return ChatMessage.fromJson(data);
+    } on PostgrestException catch (e) {
+      // Saved by an earlier attempt whose answer was lost (same id): that
+      // is the message, not a second one.
+      if (id != null && e.code == '23505') {
+        final existing = await _supabase
+            .from('chat_messages')
+            .select()
+            .eq('id', id)
+            .eq('user_id', userId)
+            .maybeSingle();
+        if (existing != null) return ChatMessage.fromJson(existing);
+      }
+      throw DatabaseException(
+        message: 'Unable to send message. Please try again.',
+        originalError: e,
+      );
     } catch (e) {
       throw DatabaseException(
         message: 'Unable to send message. Please try again.',
@@ -689,6 +735,9 @@ class ChatRepository {
     required void Function(ChatMessage message) onMessage,
     void Function(ChatMessage message)? onChanged,
     void Function(RealtimeSubscribeStatus status)? onStatus,
+    /// The server is now delivering database changes (comes shortly after
+    /// `subscribed`; changes made in between are not delivered).
+    void Function()? onReady,
   }) {
     final filter = PostgresChangeFilter(
       type: PostgresChangeFilterType.eq,
@@ -720,6 +769,9 @@ class ChatRepository {
             }
           },
         )
+        .onSystemEvents((payload) {
+          if (isPostgresReady(payload)) onReady?.call();
+        })
         .subscribe((status, _) => onStatus?.call(status));
   }
 }

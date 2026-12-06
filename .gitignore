@@ -72,3 +72,10 @@ Thumbs.db
 
 # Supabase CLI local state
 supabase/.temp/
+
+# Admin web dashboard
+admin-web/node_modules/
+admin-web/dist/
+admin-web/.firebase/
+admin-web/dist-harness/
+admin-web/tests/harness/shots/

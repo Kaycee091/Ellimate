@@ -9,6 +9,10 @@ import '../../../shared/models/member_permissions.dart';
 /// join itself still validates the code.
 class InvitePreviewUnavailable implements Exception {}
 
+/// [AppException.code] when the user already belongs to the apartment the
+/// invitation is for.
+const alreadyMemberCode = 'already_member';
+
 class ApartmentRepository {
   ApartmentRepository(this._supabase);
 
@@ -25,8 +29,11 @@ class ApartmentRepository {
       );
     }
     if (msg.contains('already_member')) {
+      // The join screen treats this as success: a retry after a join whose
+      // response was lost lands here.
       throw const ConflictException(
         message: 'You are already a member of this apartment.',
+        code: alreadyMemberCode,
       );
     }
     if (msg.contains('already_in_apartment')) {

@@ -78,6 +78,8 @@ class AppConstants {
   static const String pollsNotificationChannelId = 'polls_channel';
   static const String membershipNotificationChannelId = 'membership_channel';
   static const String meetingsNotificationChannelId = 'meetings_channel';
+  /// Rings (res/raw/meeting_ring) when a meeting you can join starts.
+  static const String meetingStartNotificationChannelId = 'meeting_start_channel';
 
   // Error messages
   static const String genericError = 'Something went wrong. Please try again.';

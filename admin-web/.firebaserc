@@ -1,0 +1,12 @@
+{
+  "projects": {
+    "default": "ellimate-46262"
+  },
+  "targets": {
+    "ellimate-46262": {
+      "hosting": {
+        "admin": ["ellimate-admin"]
+      }
+    }
+  }
+}

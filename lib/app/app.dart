@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants/app_constants.dart';
 import '../core/services/notification_service.dart';
 import '../core/services/realtime_sync.dart';
+import '../features/meetings/presentation/meeting_start_alert_host.dart';
 import '../features/security/lock_screen.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -48,8 +49,11 @@ class _ElliMateAppState extends ConsumerState<ElliMateApp> {
       theme: AppTheme.lightTheme,
       routerConfig: router,
       // Optional PIN / biometric lock over every screen
-      builder: (context, child) =>
-          AppLockGate(child: child ?? const SizedBox.shrink()),
+      // "Meeting started" alert over any screen.
+      builder: (context, child) => MeetingStartAlertHost(
+        navigatorKey: router.routerDelegate.navigatorKey,
+        child: AppLockGate(child: child ?? const SizedBox.shrink()),
+      ),
     );
   }
 }

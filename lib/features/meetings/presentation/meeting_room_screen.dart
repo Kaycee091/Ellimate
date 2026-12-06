@@ -1,18 +1,24 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc show Helper;
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/device_permission.dart';
+import '../../../core/services/meeting_start_alert.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/services/providers.dart';
+import '../../../core/services/meeting_volume.dart';
 import '../../../features/auth/domain/auth_providers.dart';
 import '../../../shared/models/apartment.dart';
+import '../../../shared/models/notification_preference.dart';
 import '../../../shared/models/meeting.dart';
 import '../../../shared/widgets/ellimate_avatar.dart';
 import '../../chat/voice/voice_note_player.dart';
@@ -23,6 +29,34 @@ import 'meetings_screen.dart';
 import '../call/ongoing_call_service.dart';
 
 enum _Phase { connecting, connected, reconnecting, failed, ended }
+
+/// How every meeting room is set up.
+/// * Audio: echo cancellation, noise suppression and automatic gain on;
+///   Opus DTX (silence costs no data) and RED (redundant audio, survives
+///   packet loss).
+/// * Video: simulcast (three qualities, each viewer gets what its network
+///   and tile size allow), adaptive stream (no video for hidden or tiny
+///   tiles) and dynacast (layers nobody watches are paused). Under pressure
+///   video quality drops first; audio has priority.
+const meetingRoomOptions = RoomOptions(
+  adaptiveStream: true,
+  dynacast: true,
+  defaultCameraCaptureOptions: CameraCaptureOptions(
+    cameraPosition: CameraPosition.front,
+    params: VideoParametersPresets.h540_169,
+  ),
+  defaultAudioCaptureOptions: AudioCaptureOptions(
+    noiseSuppression: true,
+    echoCancellation: true,
+    autoGainControl: true,
+  ),
+  defaultAudioPublishOptions: AudioPublishOptions(dtx: true, red: true),
+  defaultVideoPublishOptions: VideoPublishOptions(simulcast: true),
+);
+
+/// Whether to warn the user that their connection is struggling.
+bool weakConnection(ConnectionQuality q) =>
+    q == ConnectionQuality.poor || q == ConnectionQuality.lost;
 
 /// A live meeting. The room token comes from the meeting-token Edge
 /// Function, which checks that this member may join; nothing is recorded.
@@ -39,6 +73,9 @@ enum _AudioRoute { speaker, earpiece, bluetooth }
 class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
     with WidgetsBindingObserver {
   late final MeetingsRepository _repo = ref.read(meetingsRepositoryProvider);
+
+  /// Roommates' voices at the chosen playback volume (100–200 %).
+  final RemoteGainController _gain = RemoteGainController(apply: applyRemoteTrackGain);
   Room? _room;
   EventsListener<RoomEvent>? _events;
   MeetingConnection? _conn;
@@ -52,6 +89,9 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
   bool _busyControl = false;
   _AudioRoute _route = _AudioRoute.earpiece;
 
+  /// This phone's link to the call, as LiveKit measures it.
+  ConnectionQuality _quality = ConnectionQuality.unknown;
+
   /// The camera is switched off while the app is in the background (Android
   /// does not allow it there) and back on when the user returns.
   bool _cameraPausedInBackground = false;
@@ -61,6 +101,11 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _connect());
+    // Playback volume of roommates' voices, applied live (fades in).
+    _gain.setTarget(meetingGain(ref.read(meetingVolumeProvider)));
+    ref.listenManual<int>(meetingVolumeProvider, (_, v) {
+      _gain.setTarget(meetingGain(v));
+    });
   }
 
   @override
@@ -68,6 +113,7 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
     WidgetsBinding.instance.removeObserver(this);
     // Leaving the page by any route leaves the call.
     _teardown(recordLeave: _phase != _Phase.ended);
+    _gain.dispose();
     super.dispose();
   }
 
@@ -117,43 +163,63 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
     // Voice notes and calls should not talk over each other.
     unawaited(ref.read(voiceNotePlayerProvider).pause());
 
+    // Faster join: the server checks access and issues the room token while
+    // the user answers the microphone question (both take a moment).
+    final joining = _repo
+        .join(widget.meetingId)
+        .then<Object>((c) => c, onError: (Object e) => e);
+
     _micAllowed = await ensureMicrophonePermission(
       context,
       purpose: 'take part in meetings',
       withoutIt: 'You can still join and listen.',
     );
-    if (!mounted) return;
+    if (!mounted) {
+      // Left during the question: do not stay listed as attending.
+      unawaited(joining.then((r) {
+        if (r is MeetingConnection) _repo.leave(widget.meetingId);
+      }));
+      return;
+    }
 
     try {
-      final conn = await _repo.join(widget.meetingId);
+      final joined = await joining;
+      if (joined is! MeetingConnection) throw joined;
+      final conn = joined;
       if (!mounted) return;
       _conn = conn;
-      final room = Room(
-        roomOptions: const RoomOptions(
-          adaptiveStream: true,
-          dynacast: true,
-          defaultCameraCaptureOptions: CameraCaptureOptions(
-            cameraPosition: CameraPosition.front,
-            params: VideoParametersPresets.h540_169,
-          ),
-          defaultAudioCaptureOptions: AudioCaptureOptions(
-            noiseSuppression: true,
-            echoCancellation: true,
-          ),
-        ),
-      );
+      final room = Room(roomOptions: meetingRoomOptions);
       _room = room;
       _listen(room);
-      await room.connect(conn.url, conn.token);
+      // The microphone is published as part of connecting, not after it.
+      await room.connect(
+        conn.url,
+        conn.token,
+        fastConnectOptions: _micAllowed
+            ? FastConnectOptions(
+                microphone: const TrackOption(enabled: true))
+            : null,
+      );
       if (!mounted) return;
 
-      if (_micAllowed) {
+      if (_micAllowed &&
+          !(room.localParticipant?.isMicrophoneEnabled() ?? true)) {
         await room.localParticipant?.setMicrophoneEnabled(true);
       }
       _speakerOn = conn.kind == MeetingKind.video;
       _route = _speakerOn ? _AudioRoute.speaker : _AudioRoute.earpiece;
       await room.setSpeakerOn(_speakerOn);
+      _attachRemoteAudio(room);
       setState(() => _phase = _Phase.connected);
+      // Joined: stop this meeting's "Meeting started" ring and alert.
+      unawaited(NotificationService.silenceMeetingStart(widget.meetingId,
+          notificationIds: [
+            for (final n in ref.read(notificationsStreamProvider).valueOrNull ??
+                const <AppNotification>[])
+              if (n.data?['meeting_id'] == widget.meetingId &&
+                  n.data?['event'] == meetingStartedEvent)
+                n.id,
+          ]));
       _startOngoing();
 
       if (conn.kind == MeetingKind.video) await _setCamera(true);
@@ -199,6 +265,18 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
         unawaited(OngoingCallService.stop());
         if (!ended) unawaited(_repo.leave(widget.meetingId));
       })
+      ..on<ParticipantConnectionQualityUpdatedEvent>((e) {
+        if (e.participant is! LocalParticipant || !mounted) return;
+        setState(() => _quality = e.connectionQuality);
+      })
+      ..on<TrackSubscribedEvent>((e) {
+        final t = e.track;
+        if (t is RemoteAudioTrack) _gain.attach(remoteTrackKey(t), t);
+      })
+      ..on<TrackUnsubscribedEvent>((e) {
+        final t = e.track;
+        if (t is RemoteAudioTrack) _gain.detach(remoteTrackKey(t));
+      })
       ..on<ParticipantConnectedEvent>((e) => _toast('${_nameOf(e.participant)} joined'))
       ..on<ParticipantDisconnectedEvent>((e) => _toast('${_nameOf(e.participant)} left'))
       ..on<RoomEvent>((_) {
@@ -211,6 +289,7 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
     unawaited(OngoingCallService.stop());
     final room = _room;
     _room = null;
+    _gain.detachAll();
     await _events?.dispose();
     _events = null;
     if (room != null) {
@@ -363,6 +442,29 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
     }
   }
 
+  /// Adds every received voice already in [room] to the volume control.
+  void _attachRemoteAudio(Room room) {
+    for (final p in room.remoteParticipants.values) {
+      for (final pub in p.audioTrackPublications) {
+        final t = pub.track;
+        if (t != null) _gain.attach(remoteTrackKey(t), t);
+      }
+    }
+  }
+
+  void _chooseVolume() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: MeetingVolumeControl(),
+        ),
+      ),
+    );
+  }
+
   void _chooseAudio() {
     showModalBottomSheet<void>(
       context: context,
@@ -386,6 +488,13 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
                   _setRoute(r);
                 },
               ),
+            if (!kIsWeb) ...[
+              const Divider(height: 24),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: MeetingVolumeControl(),
+              ),
+            ],
             const SizedBox(height: 8),
           ],
         ),
@@ -498,13 +607,18 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
                 switch (_phase) {
                   _Phase.connecting => 'Connecting…',
                   _Phase.reconnecting => 'Reconnecting…',
+                  _Phase.connected when weakConnection(_quality) =>
+                    'Weak connection · video may pause, audio stays on',
                   _Phase.connected =>
                     '${isVideo ? 'Video' : 'Voice'} · ${people.length} in the call',
                   _Phase.failed => 'Not connected',
                   _Phase.ended => 'Meeting left',
                 },
                 style: AppTypography.caption.copyWith(
-                  color: _phase == _Phase.reconnecting ? Colors.amberAccent : Colors.white70,
+                  color: _phase == _Phase.reconnecting ||
+                          (_phase == _Phase.connected && weakConnection(_quality))
+                      ? Colors.amberAccent
+                      : Colors.white70,
                 ),
               ),
             ],
@@ -621,6 +735,14 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
                     active: _route != _AudioRoute.earpiece,
                     onTap: _chooseAudio,
                   ),
+                  if (!kIsWeb)
+                    _Control(
+                      key: const ValueKey('meeting-volume-button'),
+                      icon: Icons.graphic_eq_rounded,
+                      label: 'Volume ${ref.watch(meetingVolumeProvider)}%',
+                      active: ref.watch(meetingVolumeProvider) > 100,
+                      onTap: _chooseVolume,
+                    ),
                   _Control(
                     icon: Icons.call_end_rounded,
                     label: 'Leave',
@@ -750,6 +872,7 @@ class _MeetingRoomScreenState extends ConsumerState<MeetingRoomScreen>
 
 class _Control extends StatelessWidget {
   const _Control({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
@@ -794,6 +917,89 @@ class _Control extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Identifies one received audio track. A track re-created after a
+/// reconnect has a new id, so it gets the gain again.
+String remoteTrackKey(RemoteAudioTrack t) =>
+    t.mediaStreamTrack.id ?? t.sid ?? identityHashCode(t).toString();
+
+/// Sets the playback gain of one received track (absolute; 1 = unchanged).
+/// WebRTC's receive-side gain: the remote voice's samples are scaled
+/// before playback; the microphone and the phone volume are untouched. Not
+/// available in browsers, where volume cannot go above 100 %.
+Future<void> applyRemoteTrackGain(Object track, double gain) async {
+  if (kIsWeb || track is! RemoteAudioTrack) return;
+  try {
+    await rtc.Helper.setVolume(gain, track.mediaStreamTrack);
+  } catch (_) {
+    // Keep the current level if this phone refuses.
+  }
+}
+
+/// The playback volume of roommates' voices: a 100–200 % slider with the
+/// percentage, and a one-tap reset to 100 %.
+class MeetingVolumeControl extends ConsumerWidget {
+  const MeetingVolumeControl({super.key, this.dark = false});
+
+  /// White text, for the dark meeting screen.
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final percent = ref.watch(meetingVolumeProvider);
+    final notifier = ref.read(meetingVolumeProvider.notifier);
+    final fg = dark ? Colors.white : AppColors.primaryNavy;
+    final muted = dark ? Colors.white70 : AppColors.secondaryText;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(percent > 100 ? Icons.volume_up_rounded : Icons.volume_down_rounded,
+                color: fg, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text("Roommates' voices",
+                  style: AppTypography.bodySemiBold.copyWith(color: fg)),
+            ),
+            Text('$percent%',
+                key: const ValueKey('meeting-volume-percent'),
+                style: AppTypography.sectionHeading.copyWith(color: fg)),
+          ],
+        ),
+        Slider(
+          key: const ValueKey('meeting-volume-slider'),
+          value: percent.toDouble(),
+          min: meetingVolumeMin.toDouble(),
+          max: meetingVolumeMax.toDouble(),
+          divisions: (meetingVolumeMax - meetingVolumeMin) ~/ meetingVolumeStep,
+          label: '$percent%',
+          semanticFormatterCallback: (v) => '${v.round()} percent',
+          onChanged: (v) => notifier.set(v),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                percent == 100
+                    ? 'Normal volume.'
+                    : '+${meetingGainDb(percent).toStringAsFixed(1)} dB on this phone only. '
+                        'Very loud voices may sound distorted.',
+                style: AppTypography.caption.copyWith(color: muted),
+              ),
+            ),
+            TextButton(
+              key: const ValueKey('meeting-volume-reset'),
+              onPressed: percent == 100 ? null : notifier.reset,
+              child: const Text('Reset to 100%'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

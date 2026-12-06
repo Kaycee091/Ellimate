@@ -2,7 +2,7 @@ name: ellimate
 description: "ElliMate - Live together. Communicate better. Apartment management and roommate communication app."
 publish_to: 'none'
 
-version: 1.0.0+4
+version: 1.0.0+7
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -61,6 +61,7 @@ dependencies:
   record: ^6.2.1
   just_audio: ^0.10.6
   livekit_client: ^2.5.4
+  flutter_webrtc: ^1.2.1
 
 dev_dependencies:
   flutter_test:

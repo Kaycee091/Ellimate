@@ -26,6 +26,7 @@ import '../voice/voice_note_player.dart';
 import '../voice/voice_note_utils.dart';
 import '../voice/voice_recorder.dart';
 import '../../../core/security/app_lock_controller.dart';
+import '../voice/voice_note_cache.dart';
 
 final chatMessagesProvider =
     StateNotifierProvider<ChatNotifier, AsyncValue<List<ChatMessage>>>((ref) {
@@ -96,11 +97,15 @@ class ChatReceiptsNotifier extends StateNotifier<Map<String, ChatReceipt>> {
 
 /// What is needed to send a message again after a failure.
 class _Outgoing {
-  const _Outgoing(this.text, this.bytes, this.name, {this.voice});
+  _Outgoing(this.text, this.bytes, this.name, {this.voice});
   final String text;
   final Uint8List? bytes;
   final String? name;
   final _OutgoingVoice? voice;
+
+  /// Set once the file is stored: a retry after a failed save only saves
+  /// the message again, without a second upload.
+  UploadedChatAttachment? uploaded;
 }
 
 class _OutgoingVoice {
@@ -308,6 +313,15 @@ class ChatNotifier extends StateNotifier<AsyncValue<List<ChatMessage>>> {
 
   bool _lostConnection = false;
   bool _catchingUp = false;
+  Timer? _readyFallback;
+
+  /// Live again after a network drop: fetch what was missed meanwhile.
+  void _onReady() {
+    _readyFallback?.cancel();
+    if (!_lostConnection || !mounted) return;
+    _lostConnection = false;
+    _catchUp();
+  }
   AppLifecycleListener? _lifecycle;
 
   /// Merges the newest page into what is shown: adds messages missed while
@@ -368,13 +382,16 @@ class ChatNotifier extends StateNotifier<AsyncValue<List<ChatMessage>>> {
       onChanged: _replaceMessage,
       onStatus: (status) {
         if (status == RealtimeSubscribeStatus.subscribed) {
-          // Rejoined after a network drop: fetch what was missed.
-          if (_lostConnection) _catchUp();
-          _lostConnection = false;
+          // Wait for the server to deliver changes again (onReady); catch
+          // up anyway should that signal not come.
+          _readyFallback?.cancel();
+          _readyFallback = Timer(const Duration(seconds: 5), _onReady);
         } else {
+          _readyFallback?.cancel();
           _lostConnection = true;
         }
       },
+      onReady: _onReady,
     );
     // Phones pause sockets in the background; check for missed messages
     // when the app comes back.
@@ -466,7 +483,8 @@ class ChatNotifier extends StateNotifier<AsyncValue<List<ChatMessage>>> {
       attachmentMime: info?.mime,
       senderName: me?.name,
       senderAvatarUrl: me?.avatarUrl,
-      sendStatus: SendStatus.sending,
+      sendStatus:
+          fileBytes != null ? SendStatus.uploading : SendStatus.sending,
     ));
     await _send(id, userId);
   }
@@ -506,8 +524,18 @@ class ChatNotifier extends StateNotifier<AsyncValue<List<ChatMessage>>> {
       voiceWaveform: downsampleWaveform(waveform),
       senderName: me?.name,
       senderAvatarUrl: me?.avatarUrl,
-      sendStatus: SendStatus.sending,
+      sendStatus: SendStatus.uploading,
     ));
+    // The sender never downloads their own recording to play it.
+    unawaited(_ref.read(voiceNoteCacheProvider).put(
+          voiceNotePath(
+            apartmentId: _apartmentId!,
+            userId: userId,
+            messageId: id,
+            extension: format.extension,
+          ),
+          bytes,
+        ));
     await _send(id, userId);
   }
 
@@ -515,8 +543,12 @@ class ChatNotifier extends StateNotifier<AsyncValue<List<ChatMessage>>> {
     final out = _outgoing[id];
     if (out == null || _apartmentId == null) return;
     try {
-      UploadedChatAttachment? uploaded;
-      if (out.voice != null && out.bytes != null) {
+      var uploaded = out.uploaded;
+      final needsUpload = uploaded == null && out.bytes != null;
+      if (needsUpload) _setStatus(id, SendStatus.uploading);
+      if (!needsUpload) {
+        // Nothing to upload (text, or stored by an earlier attempt).
+      } else if (out.voice != null) {
         uploaded = await _repo.uploadVoiceNote(
           apartmentId: _apartmentId!,
           userId: userId,
@@ -526,14 +558,17 @@ class ChatNotifier extends StateNotifier<AsyncValue<List<ChatMessage>>> {
           duration: out.voice!.duration,
           waveform: out.voice!.waveform,
         );
-      } else if (out.bytes != null && out.name != null) {
+      } else if (out.name != null) {
         uploaded = await _repo.uploadAttachment(
           apartmentId: _apartmentId!,
           userId: userId,
           bytes: out.bytes!,
           filename: out.name!,
+          fileId: id,
         );
       }
+      out.uploaded = uploaded;
+      if (needsUpload) _setStatus(id, SendStatus.sending);
       final sent = await _repo.sendMessage(
         id: id,
         apartmentId: _apartmentId!,
@@ -586,6 +621,7 @@ class ChatNotifier extends StateNotifier<AsyncValue<List<ChatMessage>>> {
   @override
   void dispose() {
     _deliveredTimer?.cancel();
+    _readyFallback?.cancel();
     _lifecycle?.dispose();
     for (final c in [_channel, _hiddenChannel]) {
       if (c != null) _client.removeChannel(c);
@@ -1413,7 +1449,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                   .open(context, msg,
                                       signedUrl: _getSignedUrl(msg))
                           : null,
-                      onOpen: msg.sendStatus == SendStatus.sending
+                      onOpen: msg.isPending && msg.sendStatus != SendStatus.failed
                           ? null
                           : () => _openMessageActions(
                                 msg,
@@ -1703,6 +1739,12 @@ class _ChatBubble extends StatelessWidget {
 
   Widget _status(Color metaColor) {
     final status = message.sendStatus;
+    if (status == SendStatus.uploading) {
+      return Semantics(
+        label: 'Uploading',
+        child: Icon(Icons.cloud_upload_outlined, size: 14, color: metaColor),
+      );
+    }
     if (status == SendStatus.sending) {
       return Semantics(
         label: 'Sending',
@@ -1859,6 +1901,8 @@ class _ChatBubble extends StatelessWidget {
               Text(
                 failed
                     ? 'Not sent · Tap to retry'
+                    : message.sendStatus == SendStatus.uploading
+                        ? 'Uploading…'
                     : message.isEdited
                         ? 'Edited · ${DateTimeUtils.formatChatTime(message.createdAt)}'
                         : DateTimeUtils.formatChatTime(message.createdAt),

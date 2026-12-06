@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/back_navigation.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
@@ -139,6 +140,15 @@ class HelpSupportScreen extends StatelessWidget {
             const SizedBox(height: 12),
 
             _ContactCard(
+              key: const ValueKey('support-request-entry'),
+              icon: Icons.chat_bubble_outline_rounded,
+              title: 'Send a request in the app',
+              subtitle: 'Track its status here; we reply by email',
+              color: AppColors.primaryNavy,
+              onTap: () => context.push('/settings/help/request'),
+            ),
+            const SizedBox(height: 10),
+            _ContactCard(
               icon: Icons.email_outlined,
               title: 'Contact Support',
               subtitle: AppConstants.supportEmail,
@@ -207,6 +217,7 @@ class _FaqCardState extends State<_FaqCard> {
 
 class _ContactCard extends StatelessWidget {
   const _ContactCard({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -245,14 +256,16 @@ class _ContactCard extends StatelessWidget {
                 child: Icon(icon, color: color, size: 22),
               ),
               const SizedBox(width: 14),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: AppTypography.bodyMedium),
-                  Text(subtitle, style: AppTypography.small),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTypography.bodyMedium),
+                    Text(subtitle, style: AppTypography.small),
+                  ],
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               const Icon(Icons.arrow_forward_ios_rounded,
                   size: 14, color: AppColors.secondaryText),
             ],

@@ -10,6 +10,12 @@ class VoiceNoteLimits {
   static const int waveformBars = 48;
   static const String bucket = 'voice-notes';
 
+  /// Encoder settings: AAC-LC mono at 32 kbps / 24 kHz is clear for speech
+  /// and half the size of music-quality 64 kbps, so voice notes upload and
+  /// download twice as fast (5 minutes ≈ 1.2 MB).
+  static const int bitRate = 32000;
+  static const int sampleRate = 24000;
+
   static const Set<String> allowedMimes = {
     'audio/mp4',
     'audio/m4a',

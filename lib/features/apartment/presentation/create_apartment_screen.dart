@@ -8,6 +8,7 @@ import '../../../core/services/providers.dart';
 import '../../../features/auth/domain/auth_providers.dart';
 import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
+import '../domain/apartment_entry.dart';
 
 class CreateApartmentScreen extends ConsumerStatefulWidget {
   const CreateApartmentScreen({super.key});
@@ -54,13 +55,16 @@ class _CreateApartmentScreenState extends ConsumerState<CreateApartmentScreen> {
             userId: user.id,
           );
 
-      invalidateApartmentData(ref.invalidate);
+      // Load the new apartment before opening Home (see apartment_entry).
+      await enterNewApartmentWith(ref);
       if (mounted) context.go('/home');
     } on AppException catch (e) {
-      setState(() => _errorMessage = e.message);
+      if (mounted) setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(() =>
-          _errorMessage = 'Unable to create apartment. Please try again.');
+      if (mounted) {
+        setState(() =>
+            _errorMessage = 'Unable to create apartment. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

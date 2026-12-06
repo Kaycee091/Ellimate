@@ -3,22 +3,69 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/utils/date_time_utils.dart';
 import '../../../shared/models/laundry_booking.dart';
 
+const laundryHistoryPageSize = 30;
+
+/// A booking row with its booker's profile joined in (`profiles`).
+LaundryBooking laundryBookingFromRow(Map<String, dynamic> row) {
+  final booking = LaundryBooking.fromJson(row);
+  final profileData = row['profiles'];
+  if (profileData is Map) {
+    return booking.copyWith(
+      userName: profileData['name'] as String?,
+      userAvatarUrl: profileData['avatar_url'] as String?,
+    );
+  }
+  return booking;
+}
+
+/// A page of [LaundryRepository.fetchHistoryPage].
+class LaundryHistoryPage {
+  const LaundryHistoryPage({
+    required this.bookings,
+    required this.hasMore,
+    required this.serverNow,
+    this.nextEndAt,
+  });
+
+  final List<LaundryBooking> bookings;
+  final bool hasMore;
+
+  /// The server's clock when the page was read.
+  final DateTime serverNow;
+
+  /// When the next booking of the apartment ends (it then joins history).
+  final DateTime? nextEndAt;
+
+  factory LaundryHistoryPage.fromJson(Map<String, dynamic> json,
+      LaundryBooking Function(Map<String, dynamic>) parse, int limit) {
+    final rows = (json['rows'] as List? ?? const [])
+        .map((r) => parse(Map<String, dynamic>.from(r as Map)))
+        .toList();
+    return LaundryHistoryPage(
+      bookings: rows,
+      hasMore: rows.length >= limit,
+      serverNow: DateTime.parse(json['server_now'] as String),
+      nextEndAt: json['next_end_at'] == null
+          ? null
+          : DateTime.parse(json['next_end_at'] as String),
+    );
+  }
+
+  /// How long until the history must be reloaded because a booking ended,
+  /// measured on the server's clock (never the phone's date), plus a
+  /// small margin. Null when nothing is scheduled.
+  Duration? get refreshIn {
+    final next = nextEndAt;
+    if (next == null) return null;
+    final d = next.difference(serverNow) + const Duration(seconds: 2);
+    return d.isNegative ? const Duration(seconds: 2) : d;
+  }
+}
+
 class LaundryRepository {
   LaundryRepository(this._supabase);
 
   final SupabaseClient _supabase;
-
-  LaundryBooking _fromRow(Map<String, dynamic> row) {
-    final booking = LaundryBooking.fromJson(row);
-    final profileData = row['profiles'];
-    if (profileData is Map) {
-      return booking.copyWith(
-        userName: profileData['name'] as String?,
-        userAvatarUrl: profileData['avatar_url'] as String?,
-      );
-    }
-    return booking;
-  }
 
   /// Active (not cancelled) bookings for [date], or from today onwards when
   /// [date] is null.
@@ -47,11 +94,40 @@ class LaundryRepository {
           .order('start_time', ascending: true);
 
       return (data as List)
-          .map((b) => _fromRow(b as Map<String, dynamic>))
+          .map((b) => laundryBookingFromRow(b as Map<String, dynamic>))
           .toList();
     } catch (e) {
       throw DatabaseException(
         message: 'Unable to load laundry schedule.',
+        originalError: e,
+      );
+    }
+  }
+
+  /// One page of booking history: bookings whose slot has ENDED, newest
+  /// first (migration 019, public.laundry_history). "Ended" is decided on
+  /// the server, from each booking's own date, end time and stored time
+  /// zone, so a phone with a wrong clock or zone cannot change it. Row-level
+  /// security applies (a member who joined later gets nothing older than
+  /// their membership, migration 014). Statuses are returned as stored.
+  /// Pass the last row of the previous page as [after] for the next page.
+  Future<LaundryHistoryPage> fetchHistoryPage({
+    required String apartmentId,
+    LaundryBooking? after,
+    int limit = laundryHistoryPageSize,
+  }) async {
+    try {
+      final data = await _supabase.rpc('laundry_history', params: {
+        'p_apartment_id': apartmentId,
+        'p_before_end': after?.endedAt?.toUtc().toIso8601String(),
+        'p_before_id': after?.id,
+        'p_limit': limit,
+      });
+      return LaundryHistoryPage.fromJson(
+          Map<String, dynamic>.from(data as Map), laundryBookingFromRow, limit);
+    } catch (e) {
+      throw DatabaseException(
+        message: 'Unable to load laundry history.',
         originalError: e,
       );
     }
@@ -174,7 +250,7 @@ class LaundryRepository {
           .maybeSingle();
 
       if (data == null) return null;
-      return _fromRow(data);
+      return laundryBookingFromRow(data);
     } catch (e) {
       return null;
     }

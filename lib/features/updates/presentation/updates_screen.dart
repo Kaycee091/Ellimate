@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/errors/app_exception.dart';
@@ -17,24 +16,8 @@ final updatesProvider = FutureProvider<List<ApartmentUpdate>>((ref) async {
   final apartment = await ref.watch(currentApartmentProvider.future);
   if (apartment == null) return [];
 
-  // Reload when an admin posts or deletes an update.
-  final client = ref.read(supabaseClientProvider);
-  final channel = client
-      .channel('updates:${apartment.id}')
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'apartment_updates',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'apartment_id',
-          value: apartment.id,
-        ),
-        callback: (_) => ref.invalidateSelf(),
-      )
-      .subscribe();
-  ref.onDispose(() => client.removeChannel(channel));
-
+  // Kept live by the apartment Realtime channel (core/services/
+  // realtime_sync.dart): reloads when an update is posted or deleted.
   return ref.read(updatesRepositoryProvider).fetchUpdates(
         apartmentId: apartment.id,
       );

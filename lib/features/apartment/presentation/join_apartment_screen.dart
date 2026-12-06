@@ -11,6 +11,7 @@ import '../../../shared/models/apartment.dart';
 import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
 import '../data/apartment_repository.dart';
+import '../domain/apartment_entry.dart';
 
 /// Join an apartment with an invitation code (typed, pasted, or from an
 /// invitation link). The apartment is shown first and the user must
@@ -29,6 +30,7 @@ class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
   final _formKey = GlobalKey<FormState>();
   final _codeController = TextEditingController();
   bool _isLoading = false;
+  bool _joined = false; // stays on until Home opens: no second join
   bool _fromLink = false;
   String? _errorMessage;
   InvitePreview? _preview;
@@ -82,7 +84,7 @@ class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
   }
 
   Future<void> _confirmJoin() async {
-    if (_isLoading || _previewCode == null) return;
+    if (_isLoading || _joined || _previewCode == null) return;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -93,21 +95,43 @@ class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
       if (user == null) {
         throw const AppAuthException(message: 'Not authenticated.');
       }
-      await ref.read(apartmentRepositoryProvider).joinApartment(
-            inviteCode: _previewCode!,
-            userId: user.id,
-          );
+      try {
+        await ref.read(apartmentRepositoryProvider).joinApartment(
+              inviteCode: _previewCode!,
+              userId: user.id,
+            );
+      } on ConflictException catch (e) {
+        // A retry after a join whose response was lost: already in.
+        if (e.code != alreadyMemberCode) rethrow;
+      }
       await PendingInvite.clear();
-      invalidateApartmentData(ref.invalidate);
-      if (mounted) context.go('/home');
+      // Membership confirmed by the server: load the new apartment before
+      // opening Home, so it never shows the state from before the join.
+      await enterNewApartmentWith(ref);
+      if (!mounted) return;
+      _joined = true;
+      context.go('/home');
     } on AppException catch (e) {
-      setState(() => _errorMessage = e.message);
+      if (mounted) setState(() => _errorMessage = e.message);
     } catch (e) {
-      setState(
-          () => _errorMessage = 'Unable to join apartment. Please try again.');
+      if (mounted) {
+        setState(() =>
+            _errorMessage = 'Unable to join apartment. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  /// Already a member (e.g. joined on another phone): load it, then Home.
+  Future<void> _openApartment() async {
+    if (_isLoading || _joined) return;
+    setState(() => _isLoading = true);
+    await PendingInvite.clear();
+    await enterNewApartmentWith(ref);
+    if (!mounted) return;
+    _joined = true;
+    context.go('/home');
   }
 
   Future<void> _notNow() async {
@@ -256,10 +280,8 @@ class _JoinApartmentScreenState extends ConsumerState<JoinApartmentScreen> {
                 if (preview?.alreadyMember == true)
                   ElliMateButton(
                     label: 'Open apartment',
-                    onPressed: () async {
-                      await PendingInvite.clear();
-                      if (context.mounted) context.go('/home');
-                    },
+                    onPressed: _openApartment,
+                    isLoading: _isLoading,
                   )
                 else
                   ElliMateButton(

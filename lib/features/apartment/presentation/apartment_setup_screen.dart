@@ -1,13 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/services/app_sync.dart';
+import '../../auth/domain/auth_providers.dart';
+import '../domain/apartment_entry.dart';
 
-class ApartmentSetupScreen extends StatelessWidget {
+class ApartmentSetupScreen extends ConsumerWidget {
   const ApartmentSetupScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Joined or created an apartment on another phone, then came back to
+    // this one: check again, and open it once the server confirms it.
+    ref.listen(syncPulseProvider,
+        (_, __) => ref.invalidate(currentMembershipProvider));
+    ref.listen(currentMembershipProvider, (prev, next) async {
+      if (next is! AsyncData || next.isLoading || next.value == null) return;
+      // Only the change from "no apartment" to "member" (entering reloads
+      // the membership again, which must not start a second entry).
+      if (prev?.valueOrNull != null) return;
+      await enterNewApartmentWith(ref);
+      if (context.mounted) context.go('/home');
+    });
     return Scaffold(
       backgroundColor: AppColors.creamBackground,
       body: SafeArea(

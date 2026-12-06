@@ -44,6 +44,8 @@ class LaundryBooking {
     required this.updatedAt,
     this.userName,
     this.userAvatarUrl,
+    this.tzOffsetMinutes,
+    this.endedAt,
   });
 
   final String id;
@@ -57,6 +59,13 @@ class LaundryBooking {
   final DateTime updatedAt;
   final String? userName;
   final String? userAvatarUrl;
+
+  /// The booker's UTC offset when booking (minutes); the times above are
+  /// wall-clock times in that zone.
+  final int? tzOffsetMinutes;
+
+  /// When the slot ended, as an instant (from the server; history only).
+  final DateTime? endedAt;
 
   factory LaundryBooking.fromJson(Map<String, dynamic> json) {
     // booking_date can be "2025-09-30" or a full ISO string
@@ -81,6 +90,10 @@ class LaundryBooking {
       status: BookingStatus.fromString(json['status'] as String? ?? 'upcoming'),
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: updatedAt,
+      tzOffsetMinutes: (json['tz_offset_minutes'] as num?)?.toInt(),
+      endedAt: json['ended_at'] == null
+          ? null
+          : DateTime.parse(json['ended_at'] as String),
     );
   }
 
@@ -109,6 +122,8 @@ class LaundryBooking {
       updatedAt: updatedAt ?? this.updatedAt,
       userName: userName ?? this.userName,
       userAvatarUrl: userAvatarUrl ?? this.userAvatarUrl,
+      tzOffsetMinutes: tzOffsetMinutes,
+      endedAt: endedAt,
     );
   }
 

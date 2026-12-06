@@ -167,6 +167,13 @@ class AuthRepository {
       rethrow;
     } on supa.AuthException catch (e) {
       _throwIfNetworkError(e);
+      // Suspended by an ElliMate administrator (Auth refuses banned users).
+      if (e.code == 'user_banned' || e.message.toLowerCase().contains('banned')) {
+        throw const AppAuthException(
+          message: accountSuspendedMessage,
+          code: 'account_suspended',
+        );
+      }
       if (e.message.toLowerCase().contains('invalid') ||
           e.message.toLowerCase().contains('credentials')) {
         throw const AppAuthException(

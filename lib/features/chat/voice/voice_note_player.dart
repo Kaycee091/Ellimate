@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,22 +10,38 @@ import 'package:just_audio/just_audio.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/services/providers.dart';
+import '../../../core/services/volume_boost.dart';
 import '../../../shared/models/chat_message.dart';
+import '../../../shared/widgets/volume_boost_chip.dart';
 import '../data/chat_repository.dart';
+import 'voice_note_cache.dart';
 import 'voice_note_utils.dart';
 import 'waveform_view.dart';
 
 /// One player for the whole app: starting a voice note stops the previous
 /// one, and playback continues while moving between pages (the mini player
 /// in the main shell can pause or stop it).
-final voiceNotePlayerProvider = ChangeNotifierProvider<VoiceNotePlayer>(
-  (ref) => VoiceNotePlayer(ref.read(chatRepositoryProvider)),
-);
+final voiceNotePlayerProvider = ChangeNotifierProvider<VoiceNotePlayer>((ref) {
+  final player = VoiceNotePlayer(
+    ref.read(chatRepositoryProvider),
+    kIsWeb ? null : ref.read(voiceNoteCacheProvider),
+  );
+  // The app-wide loudness setting (also used in calls).
+  player.setBoost(ref.read(volumeBoostProvider));
+  ref.listen<VolumeBoost>(volumeBoostProvider, (_, b) => player.setBoost(b));
+  return player;
+});
+
+/// Android can raise voice-note loudness beyond the system maximum; other
+/// platforms play at full volume.
+bool get loudnessBoostSupported => !kIsWeb && Platform.isAndroid;
 
 class VoiceNotePlayer extends ChangeNotifier {
-  VoiceNotePlayer(this._repo);
+  VoiceNotePlayer(this._repo, [this._cache]);
 
   final ChatRepository _repo;
+  final VoiceNoteCache? _cache;
+  final Map<String, Future<Uint8List>> _downloads = {};
   AudioPlayer? _player;
   final List<StreamSubscription<dynamic>> _subs = [];
   final Map<String, ({String url, DateTime until})> _urls = {};
@@ -40,10 +58,39 @@ class VoiceNotePlayer extends ChangeNotifier {
 
   bool isCurrent(String messageId) => currentId == messageId;
 
+  VolumeBoost boost = VolumeBoost.defaultBoost;
+  AndroidLoudnessEnhancer? _enhancer;
+
+  /// Applies the loudness setting now (also to a note that is playing).
+  Future<void> setBoost(VolumeBoost value) async {
+    boost = value;
+    _changed();
+    await _applyBoost();
+  }
+
+  Future<void> _applyBoost() async {
+    final e = _enhancer;
+    if (e == null) return;
+    try {
+      await e.setTargetGain(boost.playbackGainDb);
+      await e.setEnabled(boost.playbackGainDb > 0);
+    } catch (_) {
+      // The phone has no loudness effect: notes still play at full volume.
+    }
+  }
+
   AudioPlayer get _p {
     final existing = _player;
     if (existing != null) return existing;
-    final p = AudioPlayer();
+    AudioPipeline? pipeline;
+    if (loudnessBoostSupported) {
+      final e = _enhancer = AndroidLoudnessEnhancer();
+      pipeline = AudioPipeline(androidAudioEffects: [e]);
+    }
+    final p = AudioPlayer(audioPipeline: pipeline);
+    // Always at full player volume; the boost goes on top of it.
+    unawaited(p.setVolume(1.0));
+    unawaited(_applyBoost());
     _subs.add(p.positionStream.listen((d) {
       position = d;
       _changed();
@@ -64,6 +111,26 @@ class VoiceNotePlayer extends ChangeNotifier {
 
   void _changed() {
     if (!_disposed) notifyListeners();
+  }
+
+  /// The voice note on the phone: cached from an earlier play (or recorded
+  /// here), otherwise downloaded once now. Null when it cannot be kept.
+  Future<File?> _localCopy(String path) async {
+    final cache = _cache;
+    if (cache == null) return null;
+    final cached = await cache.get(path);
+    if (cached != null) return cached;
+    try {
+      // One download at a time per note, even when tapped repeatedly.
+      final pending = _downloads[path] ??= _repo.downloadVoiceNote(path);
+      final bytes = await pending;
+      await cache.put(path, bytes);
+      return cache.get(path);
+    } catch (_) {
+      return null;
+    } finally {
+      _downloads.remove(path);
+    }
   }
 
   Future<String> _urlFor(String path) async {
@@ -98,13 +165,22 @@ class VoiceNotePlayer extends ChangeNotifier {
           : null;
       loading = true;
       _changed();
-      try {
-        await _p.setUrl(await _urlFor(path));
-      } catch (_) {
-        // The link may have expired in the meantime: one fresh try
-        _urls.remove(path);
-        await _p.setUrl(await _urlFor(path));
+      final local = await _localCopy(path);
+      // Another voice note was started while this one downloaded.
+      if (currentId != m.id) return;
+      if (local != null) {
+        await _p.setFilePath(local.path);
+      } else {
+        // No file cache (web) or the download failed: stream it.
+        try {
+          await _p.setUrl(await _urlFor(path));
+        } catch (_) {
+          // The link may have expired in the meantime: one fresh try
+          _urls.remove(path);
+          await _p.setUrl(await _urlFor(path));
+        }
       }
+      if (currentId != m.id) return;
       unawaited(_p.play());
     } catch (e) {
       loading = false;
@@ -228,6 +304,10 @@ class VoiceNoteBubble extends ConsumerWidget {
                           : formatVoiceDuration(total),
                       style: AppTypography.caption.copyWith(color: color.withValues(alpha: 0.85)),
                     ),
+                    if (current && loudnessBoostSupported) ...[
+                      const Spacer(),
+                      VolumeBoostChip(color: color),
+                    ],
                   ],
                 ),
                 if (current && player.error != null)
@@ -272,6 +352,8 @@ class VoiceNoteMiniPlayer extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (loudnessBoostSupported)
+                const VolumeBoostChip(color: AppColors.white),
               IconButton(
                 tooltip: 'Pause voice note',
                 onPressed: () => ref.read(voiceNotePlayerProvider).pause(),

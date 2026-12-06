@@ -1,5 +1,7 @@
-/// Where a message is on its way out (only for the sender's own copy).
-enum SendStatus { sending, failed }
+/// Local state of a message this device is sending: its file uploading,
+/// the message being saved, or failed (tap to retry). Null once the server
+/// confirmed it.
+enum SendStatus { uploading, sending, failed }
 
 class ChatMessage {
   const ChatMessage({

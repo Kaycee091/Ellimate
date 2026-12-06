@@ -21,6 +21,7 @@
 // notifications.push_status / push_sent_at.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { buildFcmMessage } from "./fcm_message.ts";
 
 interface ServiceAccount {
   project_id: string;
@@ -39,16 +40,6 @@ interface NotificationRow {
   push_status: string | null;
 }
 
-// Must match the channels the app creates (lib/core/constants/app_constants.dart)
-const CHANNELS: Record<string, string> = {
-  chat: "chat_channel",
-  laundry: "laundry_channel",
-  chore: "chores_channel",
-  expense: "expenses_channel",
-  poll: "polls_channel",
-  meeting: "meetings_channel",
-  system: "membership_channel",
-};
 
 function base64Url(input: ArrayBuffer | string): string {
   const bytes = typeof input === "string"
@@ -209,7 +200,6 @@ Deno.serve(async (req) => {
     console.error(`FCM auth failed: ${(e as Error).message}`);
     return finish("failed");
   }
-  const route = typeof n.data?.route === "string" ? n.data.route : "/notifications";
 
   let sent = 0;
   let failed = 0;
@@ -225,26 +215,7 @@ Deno.serve(async (req) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          message: {
-            token,
-            notification: { title: n.title, body: n.message },
-            // FCM data values must be strings
-            data: { route, type: n.type, notification_id: n.id },
-            android: {
-              priority: "high",
-              // Same tag = the phone replaces instead of stacking a duplicate
-              notification: {
-                channel_id: CHANNELS[n.type] ?? "update_channel",
-                tag: n.id,
-                icon: "ic_notification",
-                color: "#E86F4D",
-              },
-            },
-            apns: {
-              headers: { "apns-collapse-id": n.id.slice(0, 64) },
-              payload: { aps: { sound: "default" } },
-            },
-          },
+          message: buildFcmMessage(n, token),
         }),
       },
     );

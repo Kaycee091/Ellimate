@@ -1,0 +1,21 @@
+{
+  "name": "ellimate-admin-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ElliMate platform administration dashboard (Super Admins only)",
+  "type": "module",
+  "scripts": {
+    "config": "node scripts/write-env.mjs",
+    "dev": "npm run config && vite",
+    "build": "npm run config && tsc --noEmit && vite build",
+    "serve": "vite preview --port 8098",
+    "test": "node --test --experimental-strip-types tests/*.test.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
+}

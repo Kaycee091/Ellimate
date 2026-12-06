@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/errors/app_exception.dart';
@@ -17,24 +16,8 @@ final laundryBookingsProvider =
   final apartment = await ref.watch(currentApartmentProvider.future);
   if (apartment == null) return [];
 
-  // Reload whenever a roommate books or cancels a slot.
-  final client = ref.read(supabaseClientProvider);
-  final channel = client
-      .channel('laundry:${apartment.id}')
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'laundry_bookings',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'apartment_id',
-          value: apartment.id,
-        ),
-        callback: (_) => ref.invalidateSelf(),
-      )
-      .subscribe();
-  ref.onDispose(() => client.removeChannel(channel));
-
+  // Kept live by the apartment Realtime channel (core/services/
+  // realtime_sync.dart), which reloads this when a roommate books or cancels.
   return ref.read(laundryRepositoryProvider).fetchBookings(
         apartmentId: apartment.id,
       );
@@ -65,6 +48,14 @@ class LaundryScreen extends ConsumerWidget {
                         Text('Laundry Schedule', style: AppTypography.small),
                       ],
                     ),
+                  ),
+                  TextButton.icon(
+                    key: const ValueKey('laundry-history-button'),
+                    onPressed: () => context.push('/laundry/history'),
+                    icon: const Icon(Icons.history_rounded, size: 18),
+                    label: const Text('Booking history'),
+                    style: TextButton.styleFrom(
+                        foregroundColor: AppColors.primaryCoral),
                   ),
                   IconButton(
                     onPressed: () => ref.invalidate(laundryBookingsProvider),

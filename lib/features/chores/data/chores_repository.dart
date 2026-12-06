@@ -307,43 +307,4 @@ class ChoresRepository {
       _throwFromDb(e, 'Unable to load chore history.');
     }
   }
-
-  RealtimeChannel subscribe({
-    required String apartmentId,
-    required void Function() onChange,
-  }) {
-    return _supabase
-        .channel('chores:$apartmentId')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.insert,
-          schema: 'public',
-          table: 'chores',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'apartment_id',
-            value: apartmentId,
-          ),
-          callback: (_) => onChange(),
-        )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.update,
-          schema: 'public',
-          table: 'chores',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'apartment_id',
-            value: apartmentId,
-          ),
-          callback: (_) => onChange(),
-        )
-        // Realtime cannot filter DELETE events by column, so listen to all
-        // deletes (they carry only the row id) and just reload.
-        .onPostgresChanges(
-          event: PostgresChangeEvent.delete,
-          schema: 'public',
-          table: 'chores',
-          callback: (_) => onChange(),
-        )
-        .subscribe();
-  }
 }

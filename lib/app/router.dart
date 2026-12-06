@@ -22,6 +22,7 @@ import '../features/home/presentation/main_shell.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/laundry/presentation/laundry_screen.dart';
 import '../features/laundry/presentation/book_laundry_screen.dart';
+import '../features/laundry/presentation/laundry_history_screen.dart';
 import '../features/chat/presentation/chat_screen.dart';
 import '../features/updates/presentation/updates_screen.dart';
 import '../features/updates/presentation/create_update_screen.dart';
@@ -40,6 +41,7 @@ import '../features/settings/presentation/notifications_settings_screen.dart';
 import '../features/settings/presentation/apartment_settings_screen.dart';
 import '../features/settings/presentation/privacy_screen.dart';
 import '../features/settings/presentation/help_support_screen.dart';
+import '../features/settings/presentation/support_request_screen.dart';
 import '../features/settings/presentation/about_screen.dart';
 import '../features/settings/presentation/activity_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
@@ -288,6 +290,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                 parentNavigatorKey: _rootNavigatorKey,
                 builder: (context, state) => const BookLaundryScreen(),
               ),
+              GoRoute(
+                path: 'history',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => const LaundryHistoryScreen(),
+              ),
             ],
           ),
           GoRoute(
@@ -476,6 +483,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'help',
             builder: (context, state) => const HelpSupportScreen(),
+            routes: [
+              GoRoute(
+                path: 'request',
+                builder: (context, state) => const SupportRequestScreen(),
+              ),
+            ],
           ),
           GoRoute(
             path: 'about',

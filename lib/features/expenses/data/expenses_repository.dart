@@ -313,37 +313,4 @@ class ExpensesRepository {
       _ => 'application/octet-stream',
     };
   }
-
-  RealtimeChannel subscribe({
-    required String apartmentId,
-    required void Function() onChange,
-  }) {
-    final filter = PostgresChangeFilter(
-      type: PostgresChangeFilterType.eq,
-      column: 'apartment_id',
-      value: apartmentId,
-    );
-    void cb(PostgresChangePayload _) => onChange();
-    return _supabase
-        .channel(
-            'expenses:$apartmentId:${DateTime.now().microsecondsSinceEpoch}')
-        .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: 'expenses',
-            filter: filter,
-            callback: cb)
-        // Shares and payments carry no apartment id; RLS limits what we get.
-        .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: 'expense_shares',
-            callback: cb)
-        .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: 'expense_payments',
-            callback: cb)
-        .subscribe();
-  }
 }

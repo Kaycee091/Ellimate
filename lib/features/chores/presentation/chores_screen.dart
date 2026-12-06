@@ -14,19 +14,13 @@ import '../../../shared/widgets/ellimate_states.dart';
 import '../../roommates/presentation/roommates_screen.dart';
 import '../../../shared/models/member_permissions.dart';
 
-/// All chores of the current apartment, kept live with Supabase Realtime.
+/// All chores of the current apartment, kept live by the apartment Realtime
+/// channel (core/services/realtime_sync.dart).
 final choresProvider = FutureProvider<List<Chore>>((ref) async {
   final apartment = await ref.watch(currentApartmentProvider.future);
   if (apartment == null) return [];
 
   final repo = ref.read(choresRepositoryProvider);
-  final client = ref.read(supabaseClientProvider);
-  final channel = repo.subscribe(
-    apartmentId: apartment.id,
-    onChange: () => ref.invalidateSelf(),
-  );
-  ref.onDispose(() => client.removeChannel(channel));
-
   await repo.refreshSchedule(apartment.id);
   return repo.fetchChores(apartment.id);
 });

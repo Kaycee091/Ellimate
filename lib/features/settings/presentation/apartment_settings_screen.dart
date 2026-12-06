@@ -13,6 +13,7 @@ import '../../../shared/widgets/ellimate_button.dart';
 import '../../../shared/widgets/ellimate_text_field.dart';
 import '../../../shared/widgets/ellimate_states.dart';
 import 'member_permissions_section.dart';
+import '../../../core/services/realtime_sync.dart' show invalidateApartmentScoped;
 
 class ApartmentSettingsScreen extends ConsumerStatefulWidget {
   const ApartmentSettingsScreen({super.key});
@@ -118,7 +119,8 @@ class _ApartmentSettingsScreenState
     setState(() => _isLeaving = true);
     try {
       await ref.read(apartmentRepositoryProvider).leaveApartment();
-      invalidateApartmentData(ref.invalidate);
+      // Nothing of the old apartment may remain cached.
+      invalidateApartmentScoped(ref.invalidate);
       if (mounted) context.go('/apartment/setup');
     } on AppException catch (e) {
       if (mounted) {

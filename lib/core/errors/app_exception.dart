@@ -59,6 +59,11 @@ class NotFoundException extends AppException {
   });
 }
 
+/// Shown when an ElliMate administrator suspended the account
+/// (supabase/migrations/017_platform_admin.sql).
+const accountSuspendedMessage =
+    'This account has been suspended. Contact support.ellimate@gmail.com for help.';
+
 String friendlyError(Object error) {
   if (error is AppException) return error.message;
   final msg = error.toString().toLowerCase();
@@ -66,6 +71,9 @@ String friendlyError(Object error) {
       msg.contains('socket') ||
       msg.contains('connection')) {
     return 'Unable to connect. Please check your internet connection.';
+  }
+  if (msg.contains('account_suspended') || msg.contains('user is banned')) {
+    return accountSuspendedMessage;
   }
   if (msg.contains('duplicate') || msg.contains('unique')) {
     return 'This record already exists.';
